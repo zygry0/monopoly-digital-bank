@@ -1,0 +1,1724 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monopoly Digital Bank — Per-Game Isolated Ledger</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f3f7f4;
+      color: #13221a;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .font-mono-code { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    .emerald-gradient {
+      background: linear-gradient(135deg, #0b4a2f 0%, #126b44 55%, #198754 100%);
+    }
+    .gold-badge {
+      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+    }
+    .tab-btn {
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+    .tab-btn.active {
+      background-color: #0b4a2f;
+      color: #ffffff;
+      box-shadow: 0 2px 8px rgba(11, 74, 47, 0.25);
+    }
+    .player-card {
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .player-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 10px 25px rgba(11, 74, 47, 0.09);
+    }
+    .scrollbar-thin::-webkit-scrollbar { height: 6px; width: 6px; }
+    .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+    .scrollbar-thin::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    @keyframes popIn {
+      0% { transform: scale(0.95); opacity: 0; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    .animate-pop { animation: popIn 0.18s ease-out; }
+    @keyframes slideToast {
+      0% { transform: translateY(20px); opacity: 0; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+    .animate-toast { animation: slideToast 0.22s ease-out; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Top Header -->
+  <header class="emerald-gradient text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl gold-badge flex items-center justify-center shadow-inner shrink-0 text-white font-extrabold text-xl border border-amber-200/50">
+          M
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight truncate">Monopoly Digital Bank</h1>
+            <span id="headerGameCode" class="px-2 py-0.5 text-[11px] font-semibold bg-white/15 border border-white/25 rounded-full font-mono-code">GAME-4829</span>
+          </div>
+          <p id="headerGameName" class="text-xs text-emerald-100 truncate">Per-Game Isolated Ledger • No cross-game profiles</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btnUndo" title="Undo last transaction in this game" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold border border-white/20 transition disabled:opacity-40 disabled:cursor-not-allowed">
+          <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+          <span>Undo</span>
+        </button>
+        <button id="btnMute" title="Toggle Sound Effects" class="p-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 transition" aria-label="Toggle Sound">
+          <i data-lucide="volume-2" class="w-4 h-4"></i>
+        </button>
+        <button id="btnOpenNewGame" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-emerald-950 text-xs font-bold shadow transition">
+          <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+          <span>New Game</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="bg-black/15 border-t border-white/10">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2 flex items-center gap-1.5 overflow-x-auto scrollbar-thin">
+        <button data-tab="bank" class="tab-btn active px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5">
+          <i data-lucide="landmark" class="w-3.5 h-3.5"></i>
+          <span>Bank & Players</span>
+        </button>
+        <button data-tab="properties" class="tab-btn text-emerald-100 hover:bg-white/10 px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5">
+          <i data-lucide="building-2" class="w-3.5 h-3.5"></i>
+          <span>Properties</span>
+          <span id="ownedPropBadge" class="ml-0.5 px-1.5 py-0.2 text-[10px] rounded-full bg-white/20 text-white">0/28</span>
+        </button>
+        <button data-tab="ledger" class="tab-btn text-emerald-100 hover:bg-white/10 px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5">
+          <i data-lucide="scroll-text" class="w-3.5 h-3.5"></i>
+          <span>Ledger</span>
+          <span id="txCountBadge" class="ml-0.5 px-1.5 py-0.2 text-[10px] rounded-full bg-white/20 text-white">0</span>
+        </button>
+        <button data-tab="database" class="tab-btn text-emerald-100 hover:bg-white/10 px-3.5 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5">
+          <i data-lucide="database" class="w-3.5 h-3.5"></i>
+          <span>Game DB & Sessions</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
+    <!-- Top Summary Strip -->
+    <section id="summaryStrip" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="bg-white rounded-2xl p-4 border border-emerald-900/10 shadow-sm">
+        <div class="flex items-center justify-between text-xs font-medium text-slate-500">
+          <span>Active Players</span>
+          <i data-lucide="users" class="w-4 h-4 text-emerald-700"></i>
+        </div>
+        <p id="statPlayers" class="mt-1.5 text-2xl font-extrabold text-slate-900">0</p>
+        <p id="statPlayersSub" class="text-[11px] text-emerald-700 font-medium mt-0.5">Scoped to this game only</p>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 border border-emerald-900/10 shadow-sm">
+        <div class="flex items-center justify-between text-xs font-medium text-slate-500">
+          <span>Total Cash in Play</span>
+          <i data-lucide="banknote" class="w-4 h-4 text-emerald-700"></i>
+        </div>
+        <p id="statCash" class="mt-1.5 text-2xl font-extrabold text-slate-900">$0</p>
+        <p id="statStartCash" class="text-[11px] text-slate-500 mt-0.5">Start: $1,500 / player</p>
+      </div>
+
+      <div id="freeParkingCard" class="bg-white rounded-2xl p-4 border border-emerald-900/10 shadow-sm">
+        <div class="flex items-center justify-between text-xs font-medium text-slate-500">
+          <span>Free Parking Pot</span>
+          <i data-lucide="car" class="w-4 h-4 text-amber-600"></i>
+        </div>
+        <div class="flex items-baseline justify-between gap-2 mt-1.5">
+          <p id="statPot" class="text-2xl font-extrabold text-amber-600">$0</p>
+          <span id="statPotStatus" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Active</span>
+        </div>
+        <p class="text-[11px] text-slate-500 mt-0.5">Optional house-rule pot</p>
+      </div>
+
+      <div class="bg-white rounded-2xl p-4 border border-emerald-900/10 shadow-sm">
+        <div class="flex items-center justify-between text-xs font-medium text-slate-500">
+          <span>Transactions</span>
+          <i data-lucide="arrow-left-right" class="w-4 h-4 text-emerald-700"></i>
+        </div>
+        <p id="statTx" class="mt-1.5 text-2xl font-extrabold text-slate-900">0</p>
+        <p id="statTxSub" class="text-[11px] text-slate-500 mt-0.5">Purged on game delete</p>
+      </div>
+    </section>
+
+    <!-- TAB: BANK & PLAYERS -->
+    <section id="tab-bank" class="tab-panel space-y-5">
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <!-- Transfer Desk -->
+        <div class="xl:col-span-5 bg-white rounded-2xl border border-emerald-900/10 shadow-sm p-5">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="arrow-right-left" class="w-4 h-4 text-emerald-700"></i>
+                Transfer Desk
+              </h2>
+              <p class="text-xs text-slate-500">Move money between Bank, Players, or Free Parking</p>
+            </div>
+            <button id="btnUndoMobile" class="sm:hidden inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700 disabled:opacity-40">
+              <i data-lucide="undo-2" class="w-3.5 h-3.5"></i> Undo
+            </button>
+          </div>
+
+          <form id="transferForm" class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-2.5 items-end">
+              <div>
+                <label for="txFrom" class="block text-xs font-semibold text-slate-600 mb-1">From</label>
+                <select id="txFrom" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600"></select>
+              </div>
+              <button type="button" id="btnSwapEntities" title="Swap From & To" class="mx-auto sm:mb-1 p-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 text-slate-600 hover:text-emerald-700 transition">
+                <i data-lucide="arrow-left-right" class="w-4 h-4"></i>
+              </button>
+              <div>
+                <label for="txTo" class="block text-xs font-semibold text-slate-600 mb-1">To</label>
+                <select id="txTo" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600"></select>
+              </div>
+            </div>
+
+            <div>
+              <label for="txAmount" class="block text-xs font-semibold text-slate-600 mb-1">Amount ($)</label>
+              <div class="relative">
+                <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-lg">$</span>
+                <input id="txAmount" type="number" min="1" step="1" placeholder="200" required class="w-full rounded-xl border border-slate-300 bg-white pl-8 pr-4 py-2.5 text-lg font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+              </div>
+              <div class="flex flex-wrap gap-1.5 mt-2">
+                <button type="button" data-add-amt="10" class="amt-chip px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-900 text-xs font-semibold transition">+$10</button>
+                <button type="button" data-add-amt="50" class="amt-chip px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-900 text-xs font-semibold transition">+$50</button>
+                <button type="button" data-add-amt="100" class="amt-chip px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-900 text-xs font-semibold transition">+$100</button>
+                <button type="button" data-add-amt="200" class="amt-chip px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-900 text-xs font-semibold transition">+$200</button>
+                <button type="button" data-add-amt="500" class="amt-chip px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-700 hover:text-emerald-900 text-xs font-semibold transition">+$500</button>
+                <button type="button" id="btnClearAmt" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition">Clear</button>
+              </div>
+            </div>
+
+            <div>
+              <label for="txReason" class="block text-xs font-semibold text-slate-600 mb-1">Note / Reason (optional)</label>
+              <input id="txReason" type="text" maxlength="80" placeholder="e.g., Boardwalk Rent, Chance Card, Income Tax" class="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+            </div>
+
+            <button type="submit" class="w-full py-3 rounded-xl emerald-gradient text-white font-bold text-sm shadow-md hover:opacity-95 active:scale-[0.99] transition flex items-center justify-center gap-2">
+              <i data-lucide="send" class="w-4 h-4"></i>
+              <span>Execute Transaction</span>
+            </button>
+          </form>
+
+          <!-- Quick Presets -->
+          <div class="mt-4 pt-4 border-t border-slate-100">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2">Quick Actions (uses selected Player)</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" id="presetPassGo" class="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-bold transition text-left">
+                <span class="block">Pass GO</span>
+                <span id="presetPassGoAmt" class="text-[11px] text-emerald-700 font-medium">Bank → +$200</span>
+              </button>
+              <button type="button" id="presetIncomeTax" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-900 text-xs font-bold transition text-left">
+                <span class="block">Income Tax</span>
+                <span class="text-[11px] text-rose-700 font-medium">Pay $200</span>
+              </button>
+              <button type="button" id="presetLuxuryTax" class="px-3 py-2 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-900 text-xs font-bold transition text-left">
+                <span class="block">Luxury Tax</span>
+                <span class="text-[11px] text-orange-700 font-medium">Pay $100</span>
+              </button>
+              <button type="button" id="presetJailBail" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-bold transition text-left">
+                <span class="block">Jail Bail</span>
+                <span class="text-[11px] text-slate-600 font-medium">Pay $50 to Bank</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Players Grid -->
+        <div class="xl:col-span-7 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-base font-bold text-slate-900">Players in This Game</h2>
+            <button id="btnAddPlayerModal" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition">
+              <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
+              <span>Add Player</span>
+            </button>
+          </div>
+          <div id="playersGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-3.5"></div>
+
+          <!-- Net Worth Chart -->
+          <div class="bg-white rounded-2xl border border-emerald-900/10 shadow-sm p-5">
+            <div class="flex items-center justify-between mb-3">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900">Net Worth Breakdown (Current Game)</h3>
+                <p class="text-[11px] text-slate-500">Cash on hand vs. property & building value (half price if mortgaged)</p>
+              </div>
+              <span class="text-[10px] font-semibold uppercase tracking-wide px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Live</span>
+            </div>
+            <div class="relative h-60 w-full">
+              <canvas id="netWorthChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: PROPERTIES -->
+    <section id="tab-properties" class="tab-panel hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-emerald-900/10 shadow-sm p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+        <div class="flex flex-wrap gap-2 flex-1">
+          <div class="relative flex-1 min-w-[180px]">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+            <input id="propSearch" type="text" placeholder="Search properties..." class="w-full rounded-xl border border-slate-300 bg-slate-50 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+          </div>
+          <select id="propFilterGroup" class="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600">
+            <option value="all">All Color Groups</option>
+            <option value="brown">Brown</option>
+            <option value="lightblue">Light Blue</option>
+            <option value="pink">Pink</option>
+            <option value="orange">Orange</option>
+            <option value="red">Red</option>
+            <option value="yellow">Yellow</option>
+            <option value="green">Green</option>
+            <option value="darkblue">Dark Blue</option>
+            <option value="railroad">Railroads</option>
+            <option value="utility">Utilities</option>
+          </select>
+          <select id="propFilterOwner" class="rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"></select>
+        </div>
+      </div>
+
+      <div id="propertiesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5"></div>
+    </section>
+
+    <!-- TAB: LEDGER -->
+    <section id="tab-ledger" class="tab-panel hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-emerald-900/10 shadow-sm p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">Game Transaction Ledger</h2>
+          <p class="text-xs text-slate-500">Every entry is tied strictly to <span id="ledgerGameIdText" class="font-mono-code font-semibold text-emerald-800"></span></p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <input id="ledgerSearch" type="text" placeholder="Filter by note..." class="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+          <select id="ledgerFilterPlayer" class="rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"></select>
+          <button id="btnUndoLedger" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800 disabled:opacity-40">
+            <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+            Undo Last
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-emerald-900/10 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <th class="px-4 py-3">Time</th>
+                <th class="px-4 py-3">From</th>
+                <th class="px-4 py-3">To</th>
+                <th class="px-4 py-3">Note</th>
+                <th class="px-4 py-3 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody id="ledgerBody" class="divide-y divide-slate-100 text-sm"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: GAME DB & SESSIONS -->
+    <section id="tab-database" class="tab-panel hidden space-y-5">
+      <div class="bg-emerald-950 text-emerald-50 rounded-2xl p-5 border border-emerald-800 shadow-sm">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-300 mb-1">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+              Per-Game Isolation Active
+            </span>
+            <h2 class="text-lg font-extrabold">Every Player Record Lives Only Inside Its Game</h2>
+            <p class="text-xs text-emerald-200/90 mt-1 max-w-2xl">
+              There are no global user accounts, player profiles, or cross-game histories. Each game is saved under its own isolated key (<code class="font-mono-code bg-black/30 px-1.5 py-0.5 rounded">monopoly_bank_game::&lt;gameId&gt;</code>). Ending or deleting a game permanently cascades and removes all player, property, and transaction data for that game.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2 shrink-0">
+            <button id="btnExportGame" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-xs font-bold inline-flex items-center gap-1.5 transition">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i> Export Game JSON
+            </button>
+            <label class="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i> Import JSON
+              <input id="importGameFile" type="file" accept=".json,application/json" class="hidden" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Saved Game Sessions -->
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-emerald-900/10 shadow-sm p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-bold text-slate-900">Saved Local Games</h3>
+            <span id="savedGamesCount" class="text-xs font-semibold text-slate-500">0 games</span>
+          </div>
+          <p class="text-[11px] text-slate-500">The index only tracks game IDs and player counts — never player names or balances across games.</p>
+          <div id="savedGamesList" class="space-y-2.5"></div>
+        </div>
+
+        <!-- Live DB Record & SQL Schema -->
+        <div class="lg:col-span-7 space-y-4">
+          <div class="bg-white rounded-2xl border border-emerald-900/10 shadow-sm p-5">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="braces" class="w-4 h-4 text-emerald-700"></i>
+                Active Game Storage Record
+              </h3>
+              <span id="dbStorageKeyBadge" class="font-mono-code text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-700"></span>
+            </div>
+            <pre id="dbJsonPreview" class="bg-slate-900 text-emerald-300 font-mono-code text-[11px] rounded-xl p-4 overflow-x-auto max-h-64 scrollbar-thin"></pre>
+          </div>
+
+          <div class="bg-white rounded-2xl border border-emerald-900/10 shadow-sm p-5">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <i data-lucide="server" class="w-4 h-4 text-emerald-700"></i>
+                Relational SQL Schema (PostgreSQL / Supabase)
+              </h3>
+              <button id="btnCopySchema" class="text-xs font-semibold text-emerald-700 hover:text-emerald-900 inline-flex items-center gap-1">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy SQL
+              </button>
+            </div>
+            <p class="text-[11px] text-slate-500 mb-2">Enforces strict per-game isolation using foreign keys with <code class="font-mono-code">ON DELETE CASCADE</code> and zero global users table.</p>
+            <pre id="sqlSchemaPreview" class="bg-slate-900 text-sky-200 font-mono-code text-[11px] rounded-xl p-4 overflow-x-auto max-h-60 scrollbar-thin"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Backdrop -->
+  <div id="modalBackdrop" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <!-- New Game Modal -->
+    <div id="newGameModal" class="hidden animate-pop bg-white rounded-2xl shadow-2xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-extrabold text-slate-900">Start New Isolated Game</h2>
+        <button data-close-modal class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="newGameForm" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Game Name</label>
+          <input id="ngName" type="text" required maxlength="50" value="Monopoly Night" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Starting Cash ($)</label>
+            <input id="ngStartCash" type="number" min="100" step="50" value="1500" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Pass GO Amount ($)</label>
+            <input id="ngPassGo" type="number" min="50" step="50" value="200" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+          </div>
+        </div>
+        <label class="flex items-center gap-2.5 text-sm text-slate-700 cursor-pointer bg-amber-50 p-3 rounded-xl border border-amber-200/70">
+          <input id="ngFreeParking" type="checkbox" checked class="w-4 h-4 accent-emerald-700 rounded" />
+          <span>Enable <strong>Free Parking Pot</strong> house rule (taxes go into pot)</span>
+        </label>
+
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <label class="text-xs font-semibold text-slate-600">Players (2–8, scoped to this game only)</label>
+            <button type="button" id="btnAddNgPlayer" class="text-xs font-bold text-emerald-700 hover:underline">+ Add Player</button>
+          </div>
+          <div id="ngPlayersList" class="space-y-2"></div>
+        </div>
+
+        <div class="flex gap-2.5 pt-2">
+          <button type="button" data-close-modal class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50">Cancel</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl emerald-gradient text-white font-bold text-sm shadow">Create Game</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Add Player Modal -->
+    <div id="addPlayerModal" class="hidden animate-pop bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-extrabold text-slate-900">Add Player to Game</h2>
+        <button data-close-modal class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form id="addPlayerForm" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Player Name</label>
+          <input id="apName" type="text" required maxlength="24" placeholder="e.g., Maya" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Token</label>
+            <select id="apToken" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"></select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1">Color</label>
+            <select id="apColor" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"></select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Starting Cash ($)</label>
+          <input id="apCash" type="number" min="0" step="10" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+        </div>
+        <div class="flex gap-2.5 pt-2">
+          <button type="button" data-close-modal class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50">Cancel</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl emerald-gradient text-white font-bold text-sm shadow">Add Player</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Charge Rent Modal -->
+    <div id="rentModal" class="hidden animate-pop bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-extrabold text-slate-900">Collect Property Rent</h2>
+        <button data-close-modal class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="rentModalDetails" class="mb-4 text-sm text-slate-700 bg-slate-50 p-3 rounded-xl border border-slate-200"></div>
+      <form id="rentForm" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Who landed on it?</label>
+          <select id="rentPayer" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm bg-white"></select>
+        </div>
+        <div id="rentDiceWrap" class="hidden">
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Dice Roll Total (for Utility Rent)</label>
+          <input id="rentDiceRoll" type="number" min="2" max="12" value="7" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Rent Amount ($)</label>
+          <input id="rentAmount" type="number" min="1" required class="w-full rounded-xl border border-slate-300 px-3 py-2 text-lg font-extrabold text-emerald-800" />
+        </div>
+        <div class="flex gap-2.5">
+          <button type="button" data-close-modal class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50">Cancel</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl emerald-gradient text-white font-bold text-sm shadow">Charge Rent</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Confirm Action Modal (replaces confirm()) -->
+    <div id="confirmModal" class="hidden animate-pop bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6">
+      <h2 id="confirmTitle" class="text-base font-extrabold text-slate-900 mb-2">Confirm Action</h2>
+      <p id="confirmMessage" class="text-sm text-slate-600 mb-5"></p>
+      <div class="flex gap-2.5">
+        <button type="button" data-close-modal class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm hover:bg-slate-50">Cancel</button>
+        <button type="button" id="confirmOkBtn" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-sm shadow">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    // =========================================================================
+    // 1. VERIFIED CLASSIC MONOPOLY PROPERTIES (28 Deeds)
+    // Source: Classic Monopoly Board Prices (22 streets, 4 railroads, 2 utilities)
+    // =========================================================================
+    const GROUP_COLORS = {
+      brown:     { label: 'Brown',      bg: '#7c4324', text: '#ffffff' },
+      lightblue: { label: 'Light Blue', bg: '#7ec8e3', text: '#0f172a' },
+      pink:      { label: 'Pink',       bg: '#d63384', text: '#ffffff' },
+      orange:    { label: 'Orange',     bg: '#f57c00', text: '#ffffff' },
+      red:       { label: 'Red',        bg: '#dc2626', text: '#ffffff' },
+      yellow:    { label: 'Yellow',     bg: '#eab308', text: '#0f172a' },
+      green:     { label: 'Green',      bg: '#15803d', text: '#ffffff' },
+      darkblue:  { label: 'Dark Blue',  bg: '#1e3a8a', text: '#ffffff' },
+      railroad:  { label: 'Railroad',   bg: '#1f2937', text: '#ffffff' },
+      utility:   { label: 'Utility',    bg: '#475569', text: '#ffffff' }
+    };
+
+    const PROPERTIES = [
+      { id: 'mediterranean', name: 'Mediterranean Avenue', group: 'brown', price: 60, houseCost: 50, mortgage: 30, rent: [2, 10, 30, 90, 160, 250] },
+      { id: 'baltic', name: 'Baltic Avenue', group: 'brown', price: 60, houseCost: 50, mortgage: 30, rent: [4, 20, 60, 180, 320, 450] },
+      { id: 'oriental', name: 'Oriental Avenue', group: 'lightblue', price: 100, houseCost: 50, mortgage: 50, rent: [6, 30, 90, 270, 400, 550] },
+      { id: 'vermont', name: 'Vermont Avenue', group: 'lightblue', price: 100, houseCost: 50, mortgage: 50, rent: [6, 30, 90, 270, 400, 550] },
+      { id: 'connecticut', name: 'Connecticut Avenue', group: 'lightblue', price: 120, houseCost: 50, mortgage: 60, rent: [8, 40, 100, 300, 450, 600] },
+      { id: 'stcharles', name: 'St. Charles Place', group: 'pink', price: 140, houseCost: 100, mortgage: 70, rent: [10, 50, 150, 450, 625, 750] },
+      { id: 'states', name: 'States Avenue', group: 'pink', price: 140, houseCost: 100, mortgage: 70, rent: [10, 50, 150, 450, 625, 750] },
+      { id: 'virginia', name: 'Virginia Avenue', group: 'pink', price: 160, houseCost: 100, mortgage: 80, rent: [12, 60, 180, 500, 700, 900] },
+      { id: 'stjames', name: 'St. James Place', group: 'orange', price: 180, houseCost: 100, mortgage: 90, rent: [14, 70, 200, 550, 750, 950] },
+      { id: 'tennessee', name: 'Tennessee Avenue', group: 'orange', price: 180, houseCost: 100, mortgage: 90, rent: [14, 70, 200, 550, 750, 950] },
+      { id: 'newyork', name: 'New York Avenue', group: 'orange', price: 200, houseCost: 100, mortgage: 100, rent: [16, 80, 220, 600, 800, 1000] },
+      { id: 'kentucky', name: 'Kentucky Avenue', group: 'red', price: 220, houseCost: 150, mortgage: 110, rent: [18, 90, 250, 700, 875, 1050] },
+      { id: 'indiana', name: 'Indiana Avenue', group: 'red', price: 220, houseCost: 150, mortgage: 110, rent: [18, 90, 250, 700, 875, 1050] },
+      { id: 'illinois', name: 'Illinois Avenue', group: 'red', price: 240, houseCost: 150, mortgage: 120, rent: [20, 100, 300, 750, 925, 1100] },
+      { id: 'atlantic', name: 'Atlantic Avenue', group: 'yellow', price: 260, houseCost: 150, mortgage: 130, rent: [22, 110, 330, 800, 975, 1150] },
+      { id: 'ventnor', name: 'Ventnor Avenue', group: 'yellow', price: 260, houseCost: 150, mortgage: 130, rent: [22, 110, 330, 800, 975, 1150] },
+      { id: 'marvin', name: 'Marvin Gardens', group: 'yellow', price: 280, houseCost: 150, mortgage: 140, rent: [24, 120, 360, 850, 1025, 1200] },
+      { id: 'pacific', name: 'Pacific Avenue', group: 'green', price: 300, houseCost: 200, mortgage: 150, rent: [26, 130, 390, 900, 1100, 1275] },
+      { id: 'northcarolina', name: 'North Carolina Avenue', group: 'green', price: 300, houseCost: 200, mortgage: 150, rent: [26, 130, 390, 900, 1100, 1275] },
+      { id: 'pennsylvania', name: 'Pennsylvania Avenue', group: 'green', price: 320, houseCost: 200, mortgage: 160, rent: [28, 150, 450, 1000, 1200, 1400] },
+      { id: 'parkplace', name: 'Park Place', group: 'darkblue', price: 350, houseCost: 200, mortgage: 175, rent: [35, 175, 500, 1100, 1300, 1500] },
+      { id: 'boardwalk', name: 'Boardwalk', group: 'darkblue', price: 400, houseCost: 200, mortgage: 200, rent: [50, 200, 600, 1400, 1700, 2000] },
+      { id: 'reading_rr', name: 'Reading Railroad', group: 'railroad', price: 200, houseCost: 0, mortgage: 100, rent: [25, 50, 100, 200] },
+      { id: 'penn_rr', name: 'Pennsylvania Railroad', group: 'railroad', price: 200, houseCost: 0, mortgage: 100, rent: [25, 50, 100, 200] },
+      { id: 'bo_rr', name: 'B. & O. Railroad', group: 'railroad', price: 200, houseCost: 0, mortgage: 100, rent: [25, 50, 100, 200] },
+      { id: 'shortline_rr', name: 'Short Line Railroad', group: 'railroad', price: 200, houseCost: 0, mortgage: 100, rent: [25, 50, 100, 200] },
+      { id: 'electric_co', name: 'Electric Company', group: 'utility', price: 150, houseCost: 0, mortgage: 75, rent: [4, 10] },
+      { id: 'water_works', name: 'Water Works', group: 'utility', price: 150, houseCost: 0, mortgage: 75, rent: [4, 10] }
+    ];
+
+    const TOKENS = ['🎩 Top Hat', '🚗 Race Car', '🐕 Scottie Dog', '🚢 Battleship', '🥾 Boot', '☕ Thimble', '🛒 Wheelbarrow', '🐈 Cat'];
+    const PLAYER_COLORS = [
+      { label: 'Emerald', value: '#059669' },
+      { label: 'Royal Blue', value: '#2563eb' },
+      { label: 'Crimson', value: '#dc2626' },
+      { label: 'Amber', value: '#d97706' },
+      { label: 'Violet', value: '#7c3aed' },
+      { label: 'Rose', value: '#e11d48' },
+      { label: 'Teal', value: '#0d9488' },
+      { label: 'Slate', value: '#475569' }
+    ];
+
+    const SQL_SCHEMA = `-- Strictly Per-Game Isolated Database Schema (PostgreSQL / Supabase)
+-- ZERO global users/profiles table. All player data exists ONLY within a game.
+
+CREATE TABLE games (
+  game_id       VARCHAR(16) PRIMARY KEY,
+  name          TEXT NOT NULL,
+  start_cash    INTEGER NOT NULL DEFAULT 1500,
+  pass_go_amt   INTEGER NOT NULL DEFAULT 200,
+  free_parking  BOOLEAN NOT NULL DEFAULT TRUE,
+  pot_balance   INTEGER NOT NULL DEFAULT 0,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  status        TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'ended'))
+);
+
+CREATE TABLE game_players (
+  player_id     UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  game_id       VARCHAR(16) NOT NULL REFERENCES games(game_id) ON DELETE CASCADE,
+  name          TEXT NOT NULL,
+  token         TEXT NOT NULL,
+  color         VARCHAR(16) NOT NULL,
+  balance       INTEGER NOT NULL DEFAULT 1500,
+  in_jail       BOOLEAN NOT NULL DEFAULT FALSE,
+  is_bankrupt   BOOLEAN NOT NULL DEFAULT FALSE,
+  joined_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE game_properties (
+  game_id       VARCHAR(16) NOT NULL REFERENCES games(game_id) ON DELETE CASCADE,
+  property_id   TEXT NOT NULL,
+  owner_id      UUID REFERENCES game_players(player_id) ON DELETE SET NULL,
+  houses        SMALLINT NOT NULL DEFAULT 0 CHECK (houses BETWEEN 0 AND 5),
+  is_mortgaged  BOOLEAN NOT NULL DEFAULT FALSE,
+  PRIMARY KEY (game_id, property_id)
+);
+
+CREATE TABLE game_transactions (
+  tx_id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  game_id       VARCHAR(16) NOT NULL REFERENCES games(game_id) ON DELETE CASCADE,
+  from_entity   TEXT NOT NULL, -- 'BANK', 'POT', or player_id
+  to_entity     TEXT NOT NULL, -- 'BANK', 'POT', or player_id
+  amount        INTEGER NOT NULL CHECK (amount > 0),
+  note          TEXT,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_players_game ON game_players(game_id);
+CREATE INDEX idx_tx_game_time ON game_transactions(game_id, created_at DESC);
+
+-- Deleting a game cascades and erases ALL players, deeds & transactions:
+-- DELETE FROM games WHERE game_id = 'GAME-4829';`;
+
+    // =========================================================================
+    // 2. PER-GAME STORAGE ADAPTER (try/catch safe + in-memory fallback)
+    // =========================================================================
+    const INDEX_KEY = 'monopoly_bank_game_index';
+    const GAME_PREFIX = 'monopoly_bank_game::';
+    const memoryStore = new Map();
+
+    function storageGet(key) {
+      try {
+        const val = window.localStorage.getItem(key);
+        return val !== null ? JSON.parse(val) : null;
+      } catch (e) {
+        return memoryStore.has(key) ? JSON.parse(memoryStore.get(key)) : null;
+      }
+    }
+
+    function storageSet(key, obj) {
+      const str = JSON.stringify(obj);
+      memoryStore.set(key, str);
+      try {
+        window.localStorage.setItem(key, str);
+      } catch (e) {
+        // Silent fallback to memoryStore when storage is restricted
+      }
+    }
+
+    function storageRemove(key) {
+      memoryStore.delete(key);
+      try {
+        window.localStorage.removeItem(key);
+      } catch (e) {}
+    }
+
+    function generateGameId() {
+      return 'GAME-' + Math.floor(1000 + Math.random() * 9000);
+    }
+
+    function generateId(prefix) {
+      return prefix + '_' + Math.random().toString(36).slice(2, 9);
+    }
+
+    function getGameIndex() {
+      return storageGet(INDEX_KEY) || [];
+    }
+
+    function saveGameState(game) {
+      storageSet(GAME_PREFIX + game.gameId, game);
+      const index = getGameIndex();
+      const meta = {
+        gameId: game.gameId,
+        name: game.name,
+        createdAt: game.createdAt,
+        updatedAt: new Date().toISOString(),
+        playerCount: game.players.length,
+        txCount: game.transactions.length
+      };
+      const existing = index.findIndex(item => item.gameId === game.gameId);
+      if (existing >= 0) index[existing] = meta;
+      else index.unshift(meta);
+      storageSet(INDEX_KEY, index);
+    }
+
+    function loadGameState(gameId) {
+      return storageGet(GAME_PREFIX + gameId);
+    }
+
+    function deleteGameCascade(gameId) {
+      // Strictly removes the game record and all embedded players, properties & transactions
+      storageRemove(GAME_PREFIX + gameId);
+      const index = getGameIndex().filter(item => item.gameId !== gameId);
+      storageSet(INDEX_KEY, index);
+    }
+
+    function createDemoGame() {
+      const gameId = 'GAME-4829';
+      const p1 = { id: 'p_alice', name: 'Alice', token: '🎩 Top Hat', color: '#059669', balance: 1500, inJail: false, isBankrupt: false };
+      const p2 = { id: 'p_ben', name: 'Ben', token: '🚗 Race Car', color: '#2563eb', balance: 1500, inJail: false, isBankrupt: false };
+      const p3 = { id: 'p_chloe', name: 'Chloe', token: '🐕 Scottie Dog', color: '#dc2626', balance: 1500, inJail: false, isBankrupt: false };
+      const p4 = { id: 'p_david', name: 'David', token: '🚢 Battleship', color: '#d97706', balance: 1500, inJail: false, isBankrupt: false };
+      const game = {
+        gameId,
+        name: 'Friday Night Board',
+        createdAt: new Date().toISOString(),
+        settings: { startCash: 1500, passGoAmount: 200, freeParkingEnabled: true },
+        freeParkingPot: 0,
+        players: [p1, p2, p3, p4],
+        properties: {}, // propertyId -> { ownerId, houses (0..5), mortgaged }
+        transactions: []
+      };
+      return game;
+    }
+
+    // =========================================================================
+    // 3. APP STATE & AUDIO
+    // =========================================================================
+    let currentGame = null;
+    let isMuted = false;
+    let audioCtx = null;
+    let netWorthChart = null;
+    let activeRentPropertyId = null;
+    let pendingConfirmCallback = null;
+
+    function playSound(type = 'coin') {
+      if (isMuted) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        if (type === 'coin') {
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(880, now);
+          osc.frequency.exponentialRampToValueAtTime(1320, now + 0.08);
+          gain.gain.setValueAtTime(0.08, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          osc.start(now);
+          osc.stop(now + 0.19);
+        } else if (type === 'undo') {
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(340, now + 0.1);
+          gain.gain.setValueAtTime(0.07, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+          osc.start(now);
+          osc.stop(now + 0.15);
+        } else if (type === 'error') {
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(220, now);
+          gain.gain.setValueAtTime(0.05, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+          osc.start(now);
+          osc.stop(now + 0.17);
+        }
+      } catch (e) {}
+    }
+
+    function fmtMoney(n) {
+      const val = Number(n) || 0;
+      return (val < 0 ? '-$' : '$') + Math.abs(Math.round(val)).toLocaleString();
+    }
+
+    function escapeHtml(str) {
+      return String(str || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const palette = type === 'error' ? 'bg-rose-700 text-white' : type === 'info' ? 'bg-slate-800 text-white' : 'bg-emerald-800 text-white';
+      el.className = `animate-toast pointer-events-auto px-4 py-2.5 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 ${palette}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.2s ease';
+        setTimeout(() => el.remove(), 220);
+      }, 2600);
+    }
+
+    // =========================================================================
+    // 4. CORE BANKING LOGIC (STRICTLY SCOPED TO currentGame)
+    // =========================================================================
+    function getPlayer(id) {
+      return currentGame.players.find(p => p.id === id) || null;
+    }
+
+    function getEntityLabel(id) {
+      if (id === 'BANK') return 'The Bank';
+      if (id === 'POT') return 'Free Parking Pot';
+      const p = getPlayer(id);
+      return p ? p.name : 'Removed Player';
+    }
+
+    function calcPropertyAssets(playerId) {
+      let total = 0;
+      let count = 0;
+      PROPERTIES.forEach(prop => {
+        const state = currentGame.properties[prop.id];
+        if (state && state.ownerId === playerId) {
+          count += 1;
+          if (state.mortgaged) {
+            total += prop.mortgage;
+          } else {
+            total += prop.price + (state.houses || 0) * (prop.houseCost || 0);
+          }
+        }
+      });
+      return { total, count };
+    }
+
+    function executeTransfer(fromId, toId, rawAmount, note = '') {
+      const amount = Math.round(Number(rawAmount));
+      if (!amount || amount <= 0) {
+        showToast('Enter a valid amount greater than $0.', 'error');
+        playSound('error');
+        return false;
+      }
+      if (fromId === toId) {
+        showToast('From and To cannot be the same.', 'error');
+        playSound('error');
+        return false;
+      }
+      if (fromId === 'POT' && currentGame.freeParkingPot < amount) {
+        showToast('Free Parking Pot does not have enough funds.', 'error');
+        playSound('error');
+        return false;
+      }
+
+      if (fromId === 'POT') {
+        currentGame.freeParkingPot -= amount;
+      } else if (fromId !== 'BANK') {
+        const p = getPlayer(fromId);
+        if (!p) return false;
+        p.balance -= amount;
+      }
+
+      if (toId === 'POT') {
+        currentGame.freeParkingPot += amount;
+      } else if (toId !== 'BANK') {
+        const p = getPlayer(toId);
+        if (!p) return false;
+        p.balance += amount;
+      }
+
+      currentGame.transactions.unshift({
+        id: generateId('tx'),
+        gameId: currentGame.gameId,
+        from: fromId,
+        to: toId,
+        amount,
+        note: note.trim() || 'Bank Transfer',
+        timestamp: new Date().toISOString()
+      });
+
+      saveGameState(currentGame);
+      playSound('coin');
+      renderAll();
+      showToast(`${getEntityLabel(fromId)} → ${getEntityLabel(toId)}: ${fmtMoney(amount)}`);
+      return true;
+    }
+
+    function undoLastTransaction() {
+      if (!currentGame.transactions.length) return;
+      const last = currentGame.transactions.shift();
+      if (last.to === 'POT') {
+        currentGame.freeParkingPot -= last.amount;
+      } else if (last.to !== 'BANK') {
+        const p = getPlayer(last.to);
+        if (p) p.balance -= last.amount;
+      }
+      if (last.from === 'POT') {
+        currentGame.freeParkingPot += last.amount;
+      } else if (last.from !== 'BANK') {
+        const p = getPlayer(last.from);
+        if (p) p.balance += last.amount;
+      }
+      saveGameState(currentGame);
+      playSound('undo');
+      renderAll();
+      showToast(`Reverted: ${fmtMoney(last.amount)} (${last.note})`, 'info');
+    }
+
+    function playerOwnsFullGroup(playerId, group) {
+      if (!playerId) return false;
+      const groupProps = PROPERTIES.filter(p => p.group === group);
+      return groupProps.every(p => currentGame.properties[p.id] && currentGame.properties[p.id].ownerId === playerId && !currentGame.properties[p.id].mortgaged);
+    }
+
+    function calcSuggestedRent(prop, diceTotal = 7) {
+      const state = currentGame.properties[prop.id];
+      if (!state || !state.ownerId || state.mortgaged) return 0;
+      if (prop.group === 'railroad') {
+        const ownedCount = PROPERTIES.filter(p => p.group === 'railroad' && currentGame.properties[p.id]?.ownerId === state.ownerId && !currentGame.properties[p.id]?.mortgaged).length;
+        return prop.rent[Math.max(0, ownedCount - 1)] || 25;
+      }
+      if (prop.group === 'utility') {
+        const ownedCount = PROPERTIES.filter(p => p.group === 'utility' && currentGame.properties[p.id]?.ownerId === state.ownerId && !currentGame.properties[p.id]?.mortgaged).length;
+        const mult = ownedCount >= 2 ? 10 : 4;
+        return Math.max(1, Number(diceTotal) || 7) * mult;
+      }
+      const houses = state.houses || 0;
+      if (houses > 0) return prop.rent[houses] || prop.rent[0];
+      const base = prop.rent[0];
+      return playerOwnsFullGroup(state.ownerId, prop.group) ? base * 2 : base;
+    }
+
+    // =========================================================================
+    // 5. RENDERING
+    // =========================================================================
+    function renderAll() {
+      renderHeaderAndStats();
+      renderEntitySelects();
+      renderPlayersGrid();
+      renderNetWorthChart();
+      renderPropertiesGrid();
+      renderLedger();
+      renderDatabaseView();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderHeaderAndStats() {
+      document.getElementById('headerGameCode').textContent = currentGame.gameId;
+      document.getElementById('headerGameName').textContent = `${currentGame.name} • Per-game isolated data`;
+      document.getElementById('ledgerGameIdText').textContent = currentGame.gameId;
+
+      const activeCount = currentGame.players.filter(p => !p.isBankrupt).length;
+      const totalCash = currentGame.players.reduce((sum, p) => sum + p.balance, 0);
+      const ownedProps = Object.values(currentGame.properties).filter(s => s && s.ownerId).length;
+
+      document.getElementById('statPlayers').textContent = `${activeCount}/${currentGame.players.length}`;
+      document.getElementById('statCash').textContent = fmtMoney(totalCash);
+      document.getElementById('statStartCash').textContent = `Start: ${fmtMoney(currentGame.settings.startCash)} / player`;
+      document.getElementById('statPot').textContent = fmtMoney(currentGame.freeParkingPot);
+      document.getElementById('statPotStatus').textContent = currentGame.settings.freeParkingEnabled ? 'Active' : 'Off';
+      document.getElementById('statPotStatus').className = currentGame.settings.freeParkingEnabled
+        ? 'text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800'
+        : 'text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-100 text-slate-500';
+      document.getElementById('statTx').textContent = currentGame.transactions.length;
+
+      document.getElementById('ownedPropBadge').textContent = `${ownedProps}/${PROPERTIES.length}`;
+      document.getElementById('txCountBadge').textContent = currentGame.transactions.length;
+      document.getElementById('presetPassGoAmt').textContent = `Bank → +${fmtMoney(currentGame.settings.passGoAmount)}`;
+
+      const canUndo = currentGame.transactions.length > 0;
+      document.getElementById('btnUndo').disabled = !canUndo;
+      document.getElementById('btnUndoMobile').disabled = !canUndo;
+      document.getElementById('btnUndoLedger').disabled = !canUndo;
+    }
+
+    function renderEntitySelects() {
+      const fromEl = document.getElementById('txFrom');
+      const toEl = document.getElementById('txTo');
+      const prevFrom = fromEl.value;
+      const prevTo = toEl.value;
+
+      const options = [
+        `<option value="BANK">🏦 The Bank</option>`,
+        ...(currentGame.settings.freeParkingEnabled ? [`<option value="POT">🅿️ Free Parking Pot (${fmtMoney(currentGame.freeParkingPot)})</option>`] : []),
+        ...currentGame.players.map(p => `<option value="${p.id}">${escapeHtml(p.token.split(' ')[0])} ${escapeHtml(p.name)} (${fmtMoney(p.balance)})</option>`)
+      ].join('');
+
+      fromEl.innerHTML = options;
+      toEl.innerHTML = options;
+
+      if (prevFrom && [...fromEl.options].some(o => o.value === prevFrom)) fromEl.value = prevFrom;
+      else fromEl.value = 'BANK';
+
+      if (prevTo && [...toEl.options].some(o => o.value === prevTo)) toEl.value = prevTo;
+      else toEl.value = currentGame.players[0] ? currentGame.players[0].id : 'BANK';
+
+      // Property & Ledger player filters
+      const propOwner = document.getElementById('propFilterOwner');
+      const prevPropOwner = propOwner.value || 'all';
+      propOwner.innerHTML = `<option value="all">All Owners</option><option value="unowned">Available (Bank)</option>` +
+        currentGame.players.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
+      if ([...propOwner.options].some(o => o.value === prevPropOwner)) propOwner.value = prevPropOwner;
+
+      const ledgerPlayer = document.getElementById('ledgerFilterPlayer');
+      const prevLP = ledgerPlayer.value || 'all';
+      ledgerPlayer.innerHTML = `<option value="all">All Entities</option><option value="BANK">The Bank</option><option value="POT">Free Parking Pot</option>` +
+        currentGame.players.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('');
+      if ([...ledgerPlayer.options].some(o => o.value === prevLP)) ledgerPlayer.value = prevLP;
+    }
+
+    function renderPlayersGrid() {
+      const grid = document.getElementById('playersGrid');
+      if (!currentGame.players.length) {
+        grid.innerHTML = `<div class="col-span-full bg-white rounded-2xl p-8 text-center text-slate-500 border border-dashed border-slate-300">No players yet. Click <strong>Add Player</strong> to begin.</div>`;
+        return;
+      }
+
+      grid.innerHTML = currentGame.players.map(p => {
+        const assets = calcPropertyAssets(p.id);
+        const netWorth = p.balance + assets.total;
+        const tokenIcon = p.token.split(' ')[0];
+        const statusBadge = p.isBankrupt
+          ? `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-rose-100 text-rose-800">Bankrupt</span>`
+          : p.inJail
+            ? `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">In Jail</span>`
+            : `<span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Active</span>`;
+
+        return `
+          <div class="player-card bg-white rounded-2xl border border-emerald-900/10 shadow-sm overflow-hidden ${p.isBankrupt ? 'opacity-60' : ''}">
+            <div class="h-1.5 w-full" style="background-color: ${p.color}"></div>
+            <div class="p-4 space-y-3">
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0 text-white shadow-sm" style="background-color: ${p.color}">
+                    ${tokenIcon}
+                  </div>
+                  <div class="min-w-0">
+                    <h3 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(p.name)}</h3>
+                    <p class="text-[11px] text-slate-500 truncate">${assets.count} deed${assets.count === 1 ? '' : 's'} • Net ${fmtMoney(netWorth)}</p>
+                  </div>
+                </div>
+                ${statusBadge}
+              </div>
+
+              <div class="flex items-baseline justify-between bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
+                <span class="text-xs font-medium text-slate-500">Balance</span>
+                <span class="text-xl font-extrabold ${p.balance < 0 ? 'text-rose-600' : 'text-slate-900'}">${fmtMoney(p.balance)}</span>
+              </div>
+
+              <div class="grid grid-cols-4 gap-1.5">
+                <button data-player-action="go" data-pid="${p.id}" class="py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold transition">+GO</button>
+                <button data-player-action="pay" data-pid="${p.id}" class="py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition">Pay</button>
+                <button data-player-action="receive" data-pid="${p.id}" class="py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition">Recv</button>
+                <button data-player-action="jail" data-pid="${p.id}" class="py-1.5 rounded-lg ${p.inJail ? 'bg-amber-200 text-amber-900' : 'bg-slate-100 hover:bg-amber-100 text-slate-700'} text-[11px] font-bold transition">${p.inJail ? 'Free' : 'Jail'}</button>
+              </div>
+              <div class="flex items-center justify-between pt-1 border-t border-slate-100">
+                <button data-player-action="claimPot" data-pid="${p.id}" class="text-[11px] font-semibold text-amber-700 hover:text-amber-900 ${(!currentGame.settings.freeParkingEnabled || currentGame.freeParkingPot <= 0) ? 'opacity-30 pointer-events-none' : ''}">
+                  Claim Pot (${fmtMoney(currentGame.freeParkingPot)})
+                </button>
+                <button data-player-action="bankrupt" data-pid="${p.id}" class="text-[11px] font-semibold text-rose-600 hover:text-rose-800">
+                  ${p.isBankrupt ? 'Restore' : 'Bankrupt'}
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderNetWorthChart() {
+      const canvas = document.getElementById('netWorthChart');
+      if (!canvas || typeof Chart === 'undefined') return;
+      const labels = currentGame.players.map(p => p.name);
+      const cashData = currentGame.players.map(p => Math.max(0, p.balance));
+      const propData = currentGame.players.map(p => calcPropertyAssets(p.id).total);
+
+      if (netWorthChart) {
+        netWorthChart.data.labels = labels;
+        netWorthChart.data.datasets[0].data = cashData;
+        netWorthChart.data.datasets[1].data = propData;
+        netWorthChart.update();
+        return;
+      }
+
+      netWorthChart = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Cash ($)', data: cashData, backgroundColor: '#059669', borderRadius: 6 },
+            { label: 'Properties & Buildings ($)', data: propData, backgroundColor: '#f59e0b', borderRadius: 6 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11, family: 'Inter' } } },
+            tooltip: {
+              callbacks: {
+                label: ctx => `${ctx.dataset.label}: ${fmtMoney(ctx.raw)}`
+              }
+            }
+          },
+          scales: {
+            x: { stacked: true, grid: { display: false } },
+            y: {
+              stacked: true,
+              beginAtZero: true,
+              ticks: { callback: v => '$' + v.toLocaleString(), font: { size: 11 } }
+            }
+          }
+        }
+      });
+    }
+
+    function renderPropertiesGrid() {
+      const search = document.getElementById('propSearch').value.trim().toLowerCase();
+      const group = document.getElementById('propFilterGroup').value;
+      const ownerFilter = document.getElementById('propFilterOwner').value;
+      const grid = document.getElementById('propertiesGrid');
+
+      const filtered = PROPERTIES.filter(prop => {
+        if (search && !prop.name.toLowerCase().includes(search)) return false;
+        if (group !== 'all' && prop.group !== group) return false;
+        const st = currentGame.properties[prop.id];
+        if (ownerFilter === 'unowned' && st && st.ownerId) return false;
+        if (ownerFilter !== 'all' && ownerFilter !== 'unowned' && (!st || st.ownerId !== ownerFilter)) return false;
+        return true;
+      });
+
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="col-span-full bg-white rounded-2xl p-8 text-center text-slate-500 border border-dashed border-slate-300">No properties match your filters.</div>`;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(prop => {
+        const meta = GROUP_COLORS[prop.group];
+        const st = currentGame.properties[prop.id] || { ownerId: '', houses: 0, mortgaged: false };
+        const owner = st.ownerId ? getPlayer(st.ownerId) : null;
+        const houses = st.houses || 0;
+        const buildingLabel = houses === 5 ? '🏨 Hotel' : houses > 0 ? '🏠'.repeat(houses) : '';
+        const currentRent = owner ? calcSuggestedRent(prop) : 0;
+
+        const ownerOpts = `<option value="">Unowned (Bank)</option>` +
+          currentGame.players.map(p => `<option value="${p.id}" ${st.ownerId === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('');
+
+        return `
+          <div class="bg-white rounded-2xl border border-emerald-900/10 shadow-sm overflow-hidden flex flex-col ${st.mortgaged ? 'opacity-75' : ''}">
+            <div class="px-3.5 py-2.5 flex items-center justify-between" style="background-color: ${meta.bg}; color: ${meta.text}">
+              <span class="text-xs font-extrabold tracking-tight truncate">${escapeHtml(prop.name)}</span>
+              <span class="text-[11px] font-bold opacity-90 shrink-0 ml-2">$${prop.price}</span>
+            </div>
+            <div class="p-3.5 flex-1 flex flex-col gap-2.5">
+              <div class="flex items-center justify-between text-[11px]">
+                <span class="text-slate-500 font-medium">${meta.label} • Mort. $${prop.mortgage}</span>
+                ${st.mortgaged
+                  ? `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold uppercase text-[10px]">Mortgaged</span>`
+                  : buildingLabel
+                    ? `<span class="font-semibold">${buildingLabel}</span>`
+                    : ''}
+              </div>
+
+              <div>
+                <label class="block text-[10px] font-bold uppercase text-slate-400 mb-1">Owner</label>
+                <select data-prop-owner="${prop.id}" class="w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold">
+                  ${ownerOpts}
+                </select>
+              </div>
+
+              ${owner ? `
+                <div class="text-xs bg-emerald-50 border border-emerald-100 rounded-lg px-2.5 py-1.5 flex items-center justify-between">
+                  <span class="text-emerald-800 font-medium">${prop.group === 'utility' ? 'Rent Multiplier' : 'Current Rent'}</span>
+                  <span class="font-extrabold text-emerald-900">${prop.group === 'utility' ? (PROPERTIES.filter(x => x.group === 'utility' && currentGame.properties[x.id]?.ownerId === owner.id).length >= 2 ? '10× dice' : '4× dice') : fmtMoney(currentRent)}</span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-1.5 mt-auto">
+                  <button data-prop-rent="${prop.id}" ${st.mortgaged ? 'disabled' : ''} class="py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold transition disabled:opacity-40">Charge Rent</button>
+                  <button data-prop-mortgage="${prop.id}" class="py-1.5 rounded-lg ${st.mortgaged ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'} text-[11px] font-bold transition">${st.mortgaged ? 'Unmortgage' : 'Mortgage'}</button>
+                </div>
+
+                ${prop.houseCost > 0 ? `
+                  <div class="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-100">
+                    <button data-prop-house-dec="${prop.id}" ${houses <= 0 ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold disabled:opacity-30">− Sell</button>
+                    <span class="text-[11px] font-semibold text-slate-600">${houses === 5 ? 'Hotel' : `${houses}/4 Houses`} ($${prop.houseCost})</span>
+                    <button data-prop-house-inc="${prop.id}" ${(houses >= 5 || st.mortgaged) ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold disabled:opacity-30">+ Build</button>
+                  </div>
+                ` : ''}
+              ` : `
+                <p class="text-[11px] text-slate-400 mt-auto">Select a player above to buy this deed from the Bank (auto-deducts $${prop.price}).</p>
+              `}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderLedger() {
+      const search = document.getElementById('ledgerSearch').value.trim().toLowerCase();
+      const playerFilter = document.getElementById('ledgerFilterPlayer').value;
+      const body = document.getElementById('ledgerBody');
+
+      const filtered = currentGame.transactions.filter(tx => {
+        if (search && !tx.note.toLowerCase().includes(search)) return false;
+        if (playerFilter !== 'all' && tx.from !== playerFilter && tx.to !== playerFilter) return false;
+        return true;
+      });
+
+      if (!filtered.length) {
+        body.innerHTML = `<tr><td colspan="5" class="px-4 py-10 text-center text-slate-400 text-sm">No transactions recorded yet in ${escapeHtml(currentGame.gameId)}.</td></tr>`;
+        return;
+      }
+
+      body.innerHTML = filtered.map(tx => {
+        const time = new Date(tx.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2.5 text-xs text-slate-500 font-mono-code whitespace-nowrap">${time}</td>
+            <td class="px-4 py-2.5 font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(getEntityLabel(tx.from))}</td>
+            <td class="px-4 py-2.5 font-semibold text-emerald-800 whitespace-nowrap">${escapeHtml(getEntityLabel(tx.to))}</td>
+            <td class="px-4 py-2.5 text-slate-600">${escapeHtml(tx.note)}</td>
+            <td class="px-4 py-2.5 text-right font-extrabold text-slate-900 whitespace-nowrap">${fmtMoney(tx.amount)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderDatabaseView() {
+      const index = getGameIndex();
+      document.getElementById('savedGamesCount').textContent = `${index.length} game${index.length === 1 ? '' : 's'}`;
+      const listEl = document.getElementById('savedGamesList');
+
+      if (!index.length) {
+        listEl.innerHTML = `<p class="text-xs text-slate-400 py-4 text-center">No saved games found.</p>`;
+      } else {
+        listEl.innerHTML = index.map(item => {
+          const isCurrent = item.gameId === currentGame.gameId;
+          return `
+            <div class="p-3 rounded-xl border ${isCurrent ? 'border-emerald-600 bg-emerald-50/70' : 'border-slate-200 bg-slate-50'} flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-xs text-slate-900 truncate">${escapeHtml(item.name)}</span>
+                  <span class="font-mono-code text-[10px] px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">${item.gameId}</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-0.5">${item.playerCount} players • ${item.txCount} tx</p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${isCurrent
+                  ? `<span class="text-[10px] font-bold uppercase text-emerald-700 px-2 py-1">Active</span>`
+                  : `<button data-load-game="${item.gameId}" class="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold">Open</button>`}
+                <button data-delete-game="${item.gameId}" title="Delete game & cascade all its players" class="p-1.5 rounded-lg text-rose-600 hover:bg-rose-100 transition">
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('dbStorageKeyBadge').textContent = GAME_PREFIX + currentGame.gameId;
+      document.getElementById('dbJsonPreview').textContent = JSON.stringify(currentGame, null, 2);
+      document.getElementById('sqlSchemaPreview').textContent = SQL_SCHEMA;
+    }
+
+    // =========================================================================
+    // 6. MODALS
+    // =========================================================================
+    function openModal(modalId) {
+      document.getElementById('modalBackdrop').classList.remove('hidden');
+      ['newGameModal', 'addPlayerModal', 'rentModal', 'confirmModal'].forEach(id => {
+        document.getElementById(id).classList.toggle('hidden', id !== modalId);
+      });
+    }
+
+    function closeModals() {
+      document.getElementById('modalBackdrop').classList.add('hidden');
+      pendingConfirmCallback = null;
+    }
+
+    function openConfirm(title, message, onOk) {
+      document.getElementById('confirmTitle').textContent = title;
+      document.getElementById('confirmMessage').textContent = message;
+      pendingConfirmCallback = onOk;
+      openModal('confirmModal');
+    }
+
+    function addNgPlayerRow(defaultName = '', idx = 0) {
+      const container = document.getElementById('ngPlayersList');
+      if (container.children.length >= 8) return;
+      const row = document.createElement('div');
+      row.className = 'flex items-center gap-2';
+      const tokenOpts = TOKENS.map((t, i) => `<option value="${t}" ${i === idx % TOKENS.length ? 'selected' : ''}>${t.split(' ')[0]}</option>`).join('');
+      const colorOpts = PLAYER_COLORS.map((c, i) => `<option value="${c.value}" ${i === idx % PLAYER_COLORS.length ? 'selected' : ''}>${c.label}</option>`).join('');
+      row.innerHTML = `
+        <select class="ng-p-token rounded-lg border border-slate-300 px-2 py-1.5 text-sm bg-white">${tokenOpts}</select>
+        <input type="text" class="ng-p-name flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm" placeholder="Player name" value="${escapeHtml(defaultName)}" required maxlength="24" />
+        <select class="ng-p-color rounded-lg border border-slate-300 px-2 py-1.5 text-xs bg-white">${colorOpts}</select>
+        <button type="button" class="ng-p-remove p-1.5 rounded-lg text-rose-500 hover:bg-rose-50" title="Remove">✕</button>
+      `;
+      row.querySelector('.ng-p-remove').addEventListener('click', () => {
+        if (container.children.length > 2) row.remove();
+        else showToast('At least 2 players are recommended.', 'info');
+      });
+      container.appendChild(row);
+    }
+
+    // =========================================================================
+    // 7. EVENT WIRING
+    // =========================================================================
+    function initEvents() {
+      // Tabs
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.tab;
+          document.querySelectorAll('.tab-btn').forEach(b => {
+            b.classList.remove('active');
+            b.classList.add('text-emerald-100', 'hover:bg-white/10');
+          });
+          btn.classList.add('active');
+          btn.classList.remove('text-emerald-100', 'hover:bg-white/10');
+          document.querySelectorAll('.tab-panel').forEach(panel => {
+            panel.classList.toggle('hidden', panel.id !== 'tab-' + target);
+          });
+          if (target === 'bank' && netWorthChart) {
+            setTimeout(() => netWorthChart.resize(), 40);
+          }
+          if (window.lucide) lucide.createIcons();
+        });
+      });
+
+      // Mute & Undo
+      document.getElementById('btnMute').addEventListener('click', () => {
+        isMuted = !isMuted;
+        const btn = document.getElementById('btnMute');
+        btn.innerHTML = `<i data-lucide="${isMuted ? 'volume-x' : 'volume-2'}" class="w-4 h-4"></i>`;
+        if (window.lucide) lucide.createIcons();
+      });
+      document.getElementById('btnUndo').addEventListener('click', undoLastTransaction);
+      document.getElementById('btnUndoMobile').addEventListener('click', undoLastTransaction);
+      document.getElementById('btnUndoLedger').addEventListener('click', undoLastTransaction);
+
+      // Swap From/To
+      document.getElementById('btnSwapEntities').addEventListener('click', () => {
+        const f = document.getElementById('txFrom');
+        const t = document.getElementById('txTo');
+        const tmp = f.value;
+        f.value = t.value;
+        t.value = tmp;
+      });
+
+      // Amount chips
+      document.querySelectorAll('[data-add-amt]').forEach(chip => {
+        chip.addEventListener('click', () => {
+          const inp = document.getElementById('txAmount');
+          const current = Number(inp.value) || 0;
+          inp.value = current + Number(chip.dataset.addAmt);
+        });
+      });
+      document.getElementById('btnClearAmt').addEventListener('click', () => {
+        document.getElementById('txAmount').value = '';
+      });
+
+      // Transfer submit
+      document.getElementById('transferForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const fromId = document.getElementById('txFrom').value;
+        const toId = document.getElementById('txTo').value;
+        const amt = document.getElementById('txAmount').value;
+        const note = document.getElementById('txReason').value;
+        if (executeTransfer(fromId, toId, amt, note)) {
+          document.getElementById('txAmount').value = '';
+          document.getElementById('txReason').value = '';
+        }
+      });
+
+      // Quick Presets
+      function getSelectedPlayerForPreset() {
+        const toVal = document.getElementById('txTo').value;
+        const fromVal = document.getElementById('txFrom').value;
+        if (toVal !== 'BANK' && toVal !== 'POT') return toVal;
+        if (fromVal !== 'BANK' && fromVal !== 'POT') return fromVal;
+        return currentGame.players[0]?.id || null;
+      }
+
+      document.getElementById('presetPassGo').addEventListener('click', () => {
+        const pid = getSelectedPlayerForPreset();
+        if (pid) executeTransfer('BANK', pid, currentGame.settings.passGoAmount, 'Passed GO');
+      });
+      document.getElementById('presetIncomeTax').addEventListener('click', () => {
+        const pid = getSelectedPlayerForPreset();
+        if (pid) executeTransfer(pid, currentGame.settings.freeParkingEnabled ? 'POT' : 'BANK', 200, 'Income Tax');
+      });
+      document.getElementById('presetLuxuryTax').addEventListener('click', () => {
+        const pid = getSelectedPlayerForPreset();
+        if (pid) executeTransfer(pid, currentGame.settings.freeParkingEnabled ? 'POT' : 'BANK', 100, 'Luxury Tax');
+      });
+      document.getElementById('presetJailBail').addEventListener('click', () => {
+        const pid = getSelectedPlayerForPreset();
+        if (pid) {
+          if (executeTransfer(pid, 'BANK', 50, 'Get Out of Jail Bail')) {
+            const p = getPlayer(pid);
+            if (p) { p.inJail = false; saveGameState(currentGame); renderAll(); }
+          }
+        }
+      });
+
+      // Player card delegated actions
+      document.getElementById('playersGrid').addEventListener('click', e => {
+        const btn = e.target.closest('[data-player-action]');
+        if (!btn) return;
+        const action = btn.dataset.playerAction;
+        const pid = btn.dataset.pid;
+        const p = getPlayer(pid);
+        if (!p) return;
+
+        if (action === 'go') {
+          executeTransfer('BANK', pid, currentGame.settings.passGoAmount, 'Passed GO');
+        } else if (action === 'pay') {
+          document.getElementById('txFrom').value = pid;
+          document.getElementById('txTo').value = 'BANK';
+          document.getElementById('txAmount').focus();
+          showToast(`Set From: ${p.name}`, 'info');
+        } else if (action === 'receive') {
+          document.getElementById('txFrom').value = 'BANK';
+          document.getElementById('txTo').value = pid;
+          document.getElementById('txAmount').focus();
+          showToast(`Set To: ${p.name}`, 'info');
+        } else if (action === 'jail') {
+          p.inJail = !p.inJail;
+          saveGameState(currentGame);
+          renderAll();
+          showToast(`${p.name} is now ${p.inJail ? 'in Jail' : 'free from Jail'}.`, 'info');
+        } else if (action === 'claimPot') {
+          if (currentGame.freeParkingPot > 0) {
+            executeTransfer('POT', pid, currentGame.freeParkingPot, 'Claimed Free Parking Pot');
+          }
+        } else if (action === 'bankrupt') {
+          p.isBankrupt = !p.isBankrupt;
+          saveGameState(currentGame);
+          renderAll();
+          showToast(`${p.name} marked as ${p.isBankrupt ? 'Bankrupt' : 'Active'}.`, 'info');
+        }
+      });
+
+      // Property filters & delegated actions
+      ['propSearch', 'propFilterGroup', 'propFilterOwner'].forEach(id => {
+        document.getElementById(id).addEventListener('input', renderPropertiesGrid);
+        document.getElementById(id).addEventListener('change', renderPropertiesGrid);
+      });
+
+      document.getElementById('propertiesGrid').addEventListener('change', e => {
+        const ownerSel = e.target.closest('[data-prop-owner]');
+        if (!ownerSel) return;
+        const propId = ownerSel.dataset.propOwner;
+        const prop = PROPERTIES.find(p => p.id === propId);
+        const newOwnerId = ownerSel.value;
+        if (!prop) return;
+
+        if (!newOwnerId) {
+          delete currentGame.properties[propId];
+          saveGameState(currentGame);
+          renderAll();
+          showToast(`${prop.name} returned to Bank.`, 'info');
+          return;
+        }
+
+        const prev = currentGame.properties[propId];
+        currentGame.properties[propId] = { ownerId: newOwnerId, houses: 0, mortgaged: false };
+        if (!prev || !prev.ownerId) {
+          executeTransfer(newOwnerId, 'BANK', prop.price, `Bought ${prop.name}`);
+        } else {
+          saveGameState(currentGame);
+          renderAll();
+          showToast(`${prop.name} transferred to ${getEntityLabel(newOwnerId)}.`, 'info');
+        }
+      });
+
+      document.getElementById('propertiesGrid').addEventListener('click', e => {
+        const rentBtn = e.target.closest('[data-prop-rent]');
+        const mortBtn = e.target.closest('[data-prop-mortgage]');
+        const incBtn = e.target.closest('[data-prop-house-inc]');
+        const decBtn = e.target.closest('[data-prop-house-dec]');
+
+        if (rentBtn) {
+          const propId = rentBtn.dataset.propRent;
+          const prop = PROPERTIES.find(p => p.id === propId);
+          const st = currentGame.properties[propId];
+          if (!prop || !st?.ownerId) return;
+          activeRentPropertyId = propId;
+          const owner = getPlayer(st.ownerId);
+          const others = currentGame.players.filter(p => p.id !== st.ownerId && !p.isBankrupt);
+          if (!others.length) {
+            showToast('No other active players to charge rent.', 'info');
+            return;
+          }
+          document.getElementById('rentModalDetails').innerHTML = `<strong>${escapeHtml(prop.name)}</strong><br><span class="text-xs text-slate-500">Owner: ${escapeHtml(owner?.name || '')}</span>`;
+          document.getElementById('rentPayer').innerHTML = others.map(p => `<option value="${p.id}">${escapeHtml(p.name)} (${fmtMoney(p.balance)})</option>`).join('');
+          const isUtil = prop.group === 'utility';
+          document.getElementById('rentDiceWrap').classList.toggle('hidden', !isUtil);
+          document.getElementById('rentAmount').value = calcSuggestedRent(prop, document.getElementById('rentDiceRoll').value);
+          openModal('rentModal');
+        } else if (mortBtn) {
+          const propId = mortBtn.dataset.propMortgage;
+          const prop = PROPERTIES.find(p => p.id === propId);
+          const st = currentGame.properties[propId];
+          if (!prop || !st?.ownerId) return;
+          if (!st.mortgaged) {
+            st.mortgaged = true;
+            st.houses = 0;
+            executeTransfer('BANK', st.ownerId, prop.mortgage, `Mortgaged ${prop.name}`);
+          } else {
+            const unmortCost = Math.round(prop.mortgage * 1.1);
+            st.mortgaged = false;
+            executeTransfer(st.ownerId, 'BANK', unmortCost, `Unmortgaged ${prop.name} (+10% interest)`);
+          }
+        } else if (incBtn) {
+          const propId = incBtn.dataset.propHouseInc;
+          const prop = PROPERTIES.find(p => p.id === propId);
+          const st = currentGame.properties[propId];
+          if (!prop || !st?.ownerId || st.houses >= 5) return;
+          st.houses = (st.houses || 0) + 1;
+          executeTransfer(st.ownerId, 'BANK', prop.houseCost, `Built ${st.houses === 5 ? 'Hotel' : 'House #' + st.houses} on ${prop.name}`);
+        } else if (decBtn) {
+          const propId = decBtn.dataset.propHouseDec;
+          const prop = PROPERTIES.find(p => p.id === propId);
+          const st = currentGame.properties[propId];
+          if (!prop || !st?.ownerId || st.houses <= 0) return;
+          const refund = Math.round(prop.houseCost / 2);
+          st.houses -= 1;
+          executeTransfer('BANK', st.ownerId, refund, `Sold building on ${prop.name}`);
+        }
+      });
+
+      document.getElementById('rentDiceRoll').addEventListener('input', () => {
+        if (!activeRentPropertyId) return;
+        const prop = PROPERTIES.find(p => p.id === activeRentPropertyId);
+        if (prop) document.getElementById('rentAmount').value = calcSuggestedRent(prop, document.getElementById('rentDiceRoll').value);
+      });
+
+      document.getElementById('rentForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const prop = PROPERTIES.find(p => p.id === activeRentPropertyId);
+        const st = prop ? currentGame.properties[prop.id] : null;
+        if (!prop || !st?.ownerId) return;
+        const payerId = document.getElementById('rentPayer').value;
+        const amt = document.getElementById('rentAmount').value;
+        if (executeTransfer(payerId, st.ownerId, amt, `Rent: ${prop.name}`)) closeModals();
+      });
+
+      // Ledger filters
+      document.getElementById('ledgerSearch').addEventListener('input', renderLedger);
+      document.getElementById('ledgerFilterPlayer').addEventListener('change', renderLedger);
+
+      // Modal controls
+      document.querySelectorAll('[data-close-modal]').forEach(btn => btn.addEventListener('click', closeModals));
+      document.getElementById('confirmOkBtn').addEventListener('click', () => {
+        if (pendingConfirmCallback) pendingConfirmCallback();
+        closeModals();
+      });
+
+      // New Game modal
+      document.getElementById('btnOpenNewGame').addEventListener('click', () => {
+        const list = document.getElementById('ngPlayersList');
+        list.innerHTML = '';
+        addNgPlayerRow('Player 1', 0);
+        addNgPlayerRow('Player 2', 1);
+        addNgPlayerRow('Player 3', 2);
+        addNgPlayerRow('Player 4', 3);
+        openModal('newGameModal');
+      });
+      document.getElementById('btnAddNgPlayer').addEventListener('click', () => {
+        const idx = document.getElementById('ngPlayersList').children.length;
+        addNgPlayerRow(`Player ${idx + 1}`, idx);
+      });
+      document.getElementById('newGameForm').addEventListener('submit', e => {
+        e.preventDefault();
+        const name = document.getElementById('ngName').value.trim() || 'New Game';
+        const startCash = Math.max(0, Math.round(Number(document.getElementById('ngStartCash').value) || 1500));
+        const passGoAmount = Math.max(1, Math.round(Number(document.getElementById('ngPassGo').value) || 200));
+        const freeParkingEnabled = document.getElementById('ngFreeParking').checked;
+
+        const players = [...document.querySelectorAll('#ngPlayersList > div')].map((row, idx) => ({
+          id: generateId('p'),
+          name: row.querySelector('.ng-p-name').value.trim() || `Player ${idx + 1}`,
+          token: row.querySelector('.ng-p-token').value,
+          color: row.querySelector('.ng-p-color').value,
+          balance: startCash,
+          inJail: false,
+          isBankrupt: false
+        }));
+
+        currentGame = {
+          gameId: generateGameId(),
+          name,
+          createdAt: new Date().toISOString(),
+          settings: { startCash, passGoAmount, freeParkingEnabled },
+          freeParkingPot: 0,
+          players,
+          properties: {},
+          transactions: []
+        };
+        saveGameState(currentGame);
+        closeModals();
+        renderAll();
+        showToast(`Created isolated game ${currentGame.gameId}!`);
+      });
+
+      // Add Player modal
+      document.getElementById('btnAddPlayerModal').addEventListener('click', () => {
+        document.getElementById('apToken').innerHTML = TOKENS.map(t => `<option value="${t}">${t}</option>`).join('');
+        document.getElementById('apColor').innerHTML = PLAYER_COLORS.map(c => `<option value="${c.value}">${c.label}</option>`).join('');
+        document.getElementById('apCash').value = currentGame.settings.startCash;
+        document.getElementById('apName').value = '';
+        openModal('addPlayerModal');
+      });
+      document.getElementById('addPlayerForm').addEventListener('submit', e => {
+        e.preventDefault();
+        if (currentGame.players.length >= 8) {
+          showToast('Maximum 8 players per game.', 'error');
+          return;
+        }
+        const name = document.getElementById('apName').value.trim();
+        if (!name) return;
+        currentGame.players.push({
+          id: generateId('p'),
+          name,
+          token: document.getElementById('apToken').value,
+          color: document.getElementById('apColor').value,
+          balance: Math.max(0, Math.round(Number(document.getElementById('apCash').value) || 0)),
+          inJail: false,
+          isBankrupt: false
+        });
+        saveGameState(currentGame);
+        closeModals();
+        renderAll();
+        showToast(`${name} joined ${currentGame.gameId}.`);
+      });
+
+      // Database tab actions
+      document.getElementById('savedGamesList').addEventListener('click', e => {
+        const loadBtn = e.target.closest('[data-load-game]');
+        const delBtn = e.target.closest('[data-delete-game]');
+        if (loadBtn) {
+          const loaded = loadGameState(loadBtn.dataset.loadGame);
+          if (loaded) {
+            currentGame = loaded;
+            renderAll();
+            showToast(`Switched to ${currentGame.gameId}.`, 'info');
+          }
+        } else if (delBtn) {
+          const gid = delBtn.dataset.deleteGame;
+          openConfirm(
+            `Delete ${gid}?`,
+            `This permanently cascades and erases ALL players, property deeds, and transactions saved inside ${gid}.`,
+            () => {
+              deleteGameCascade(gid);
+              if (currentGame.gameId === gid) {
+                const remaining = getGameIndex();
+                if (remaining.length) {
+                  currentGame = loadGameState(remaining[0].gameId) || createDemoGame();
+                } else {
+                  currentGame = createDemoGame();
+                  saveGameState(currentGame);
+                }
+              }
+              renderAll();
+              showToast(`Purged all data for ${gid}.`, 'info');
+            }
+          );
+        }
+      });
+
+      document.getElementById('btnExportGame').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify(currentGame, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${currentGame.gameId.toLowerCase()}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast(`Exported ${currentGame.gameId}.json`);
+      });
+
+      document.getElementById('importGameFile').addEventListener('change', e => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result));
+            if (!parsed.gameId || !Array.isArray(parsed.players)) throw new Error('Invalid format');
+            currentGame = parsed;
+            saveGameState(currentGame);
+            renderAll();
+            showToast(`Imported game ${parsed.gameId}.`);
+          } catch (err) {
+            showToast('Invalid game JSON file.', 'error');
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = '';
+      });
+
+      document.getElementById('btnCopySchema').addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(SQL_SCHEMA);
+          showToast('Copied SQL schema to clipboard.');
+        } catch (e) {
+          const ta = document.createElement('textarea');
+          ta.value = SQL_SCHEMA;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          showToast('Copied SQL schema to clipboard.');
+        }
+      });
+    }
+
+    // =========================================================================
+    // 8. BOOTSTRAP
+    // =========================================================================
+    (function boot() {
+      const index = getGameIndex();
+      if (index.length) {
+        currentGame = loadGameState(index[0].gameId);
+      }
+      if (!currentGame) {
+        currentGame = createDemoGame();
+        saveGameState(currentGame);
+      }
+      initEvents();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
