@@ -180,6 +180,10 @@
             <span class="text-slate-400 block text-[10px] font-bold uppercase">Pass GO Bonus</span>
             <span id="lobbyPassGo" class="font-extrabold text-slate-900">$200</span>
           </div>
+          <div class="bg-slate-50 rounded-xl p-2.5 col-span-2">
+            <span class="text-slate-400 block text-[10px] font-bold uppercase">Board Edition</span>
+            <span id="lobbyEdition" class="font-extrabold text-emerald-900">🇺🇸 US Classic (Atlantic City)</span>
+          </div>
         </div>
         <p class="text-[11px] text-slate-400 mt-3 leading-relaxed">
           Live multi-device sync runs automatically via <strong>PeerJS (WebRTC)</strong>—phones can scan the QR or enter the 6-digit code directly. Keep the Gamemaster’s tab open during the game.
@@ -360,8 +364,8 @@
                 <span class="text-[11px] font-semibold text-rose-700">Pay $200 to Bank</span>
               </button>
               <button id="btnPayLuxuryTax" class="p-3 rounded-xl bg-orange-50 hover:bg-orange-100 border border-orange-200 text-left transition disabled:opacity-40">
-                <span class="text-xs font-extrabold text-orange-900 block">Luxury Tax</span>
-                <span class="text-[11px] font-semibold text-orange-700">Pay $100 to Bank</span>
+                <span id="luxTaxLabel" class="text-xs font-extrabold text-orange-900 block">Luxury Tax</span>
+                <span id="luxTaxAmt" class="text-[11px] font-semibold text-orange-700">Pay $100 to Bank</span>
               </button>
               <button id="btnPayCustomTax" class="p-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-left transition disabled:opacity-40">
                 <span class="text-xs font-extrabold text-slate-900 block">Custom Bank Fee</span>
@@ -536,6 +540,13 @@
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">Lobby Name</label>
           <input id="cgGameName" type="text" required maxlength="40" value="Monopoly Night" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Board Edition (Property Names & Currency)</label>
+          <select id="cgEdition" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-emerald-600">
+            <option value="US">🇺🇸 US Classic — Atlantic City ($ / Boardwalk)</option>
+            <option value="UK">🇬🇧 UK Classic — London (£ / Mayfair)</option>
+          </select>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <div>
@@ -817,34 +828,34 @@
     };
 
     const PROPERTIES = [
-      { id: 'mediterranean', name: 'Mediterranean Avenue', group: 'brown', price: 60, houseCost: 50, mortgage: 30, rent: [2, 10, 30, 90, 160, 250] },
-      { id: 'baltic', name: 'Baltic Avenue', group: 'brown', price: 60, houseCost: 50, mortgage: 30, rent: [4, 20, 60, 180, 320, 450] },
-      { id: 'oriental', name: 'Oriental Avenue', group: 'lightblue', price: 100, houseCost: 50, mortgage: 50, rent: [6, 30, 90, 270, 400, 550] },
-      { id: 'vermont', name: 'Vermont Avenue', group: 'lightblue', price: 100, houseCost: 50, mortgage: 50, rent: [6, 30, 90, 270, 400, 550] },
-      { id: 'connecticut', name: 'Connecticut Avenue', group: 'lightblue', price: 120, houseCost: 50, mortgage: 60, rent: [8, 40, 100, 300, 450, 600] },
-      { id: 'stcharles', name: 'St. Charles Place', group: 'pink', price: 140, houseCost: 100, mortgage: 70, rent: [10, 50, 150, 450, 625, 750] },
-      { id: 'states', name: 'States Avenue', group: 'pink', price: 140, houseCost: 100, mortgage: 70, rent: [10, 50, 150, 450, 625, 750] },
-      { id: 'virginia', name: 'Virginia Avenue', group: 'pink', price: 160, houseCost: 100, mortgage: 80, rent: [12, 60, 180, 500, 700, 900] },
-      { id: 'stjames', name: 'St. James Place', group: 'orange', price: 180, houseCost: 100, mortgage: 90, rent: [14, 70, 200, 550, 750, 950] },
-      { id: 'tennessee', name: 'Tennessee Avenue', group: 'orange', price: 180, houseCost: 100, mortgage: 90, rent: [14, 70, 200, 550, 750, 950] },
-      { id: 'newyork', name: 'New York Avenue', group: 'orange', price: 200, houseCost: 100, mortgage: 100, rent: [16, 80, 220, 600, 800, 1000] },
-      { id: 'kentucky', name: 'Kentucky Avenue', group: 'red', price: 220, houseCost: 150, mortgage: 110, rent: [18, 90, 250, 700, 875, 1050] },
-      { id: 'indiana', name: 'Indiana Avenue', group: 'red', price: 220, houseCost: 150, mortgage: 110, rent: [18, 90, 250, 700, 875, 1050] },
-      { id: 'illinois', name: 'Illinois Avenue', group: 'red', price: 240, houseCost: 150, mortgage: 120, rent: [20, 100, 300, 750, 925, 1100] },
-      { id: 'atlantic', name: 'Atlantic Avenue', group: 'yellow', price: 260, houseCost: 150, mortgage: 130, rent: [22, 110, 330, 800, 975, 1150] },
-      { id: 'ventnor', name: 'Ventnor Avenue', group: 'yellow', price: 260, houseCost: 150, mortgage: 130, rent: [22, 110, 330, 800, 975, 1150] },
-      { id: 'marvin', name: 'Marvin Gardens', group: 'yellow', price: 280, houseCost: 150, mortgage: 140, rent: [24, 120, 360, 850, 1025, 1200] },
-      { id: 'pacific', name: 'Pacific Avenue', group: 'green', price: 300, houseCost: 200, mortgage: 150, rent: [26, 130, 390, 900, 1100, 1275] },
-      { id: 'northcarolina', name: 'North Carolina Avenue', group: 'green', price: 300, houseCost: 200, mortgage: 150, rent: [26, 130, 390, 900, 1100, 1275] },
-      { id: 'pennsylvania', name: 'Pennsylvania Avenue', group: 'green', price: 320, houseCost: 200, mortgage: 160, rent: [28, 150, 450, 1000, 1200, 1400] },
-      { id: 'parkplace', name: 'Park Place', group: 'darkblue', price: 350, houseCost: 200, mortgage: 175, rent: [35, 175, 500, 1100, 1300, 1500] },
-      { id: 'boardwalk', name: 'Boardwalk', group: 'darkblue', price: 400, houseCost: 200, mortgage: 200, rent: [50, 200, 600, 1400, 1700, 2000] },
-      { id: 'reading_rr', name: 'Reading Railroad', group: 'railroad', price: 200, houseCost: 0, mortgage: 100, rent: [25, 50, 100, 200] },
-      { id: 'penn_rr', name: 'Pennsylvania Railroad', group: 'railroad', price: 200, houseCost: 0, mortgage: 100, rent: [25, 50, 100, 200] },
-      { id: 'bo_rr', name: 'B. & O. Railroad', group: 'railroad', price: 200, houseCost: 0, mortgage: 100, rent: [25, 50, 100, 200] },
-      { id: 'shortline_rr', name: 'Short Line Railroad', group: 'railroad', price: 200, houseCost: 0, mortgage: 100, rent: [25, 50, 100, 200] },
-      { id: 'electric_co', name: 'Electric Company', group: 'utility', price: 150, houseCost: 0, mortgage: 75, rent: [4, 10] },
-      { id: 'water_works', name: 'Water Works', group: 'utility', price: 150, houseCost: 0, mortgage: 75, rent: [4, 10] }
+      { id: 'mediterranean', name: 'Mediterranean Avenue', ukName: "Old Kent Road", group: 'brown', price: 60, houseCost: 50, mortgage: 30, rent: [2, 10, 30, 90, 160, 250] },
+      { id: 'baltic', name: 'Baltic Avenue', ukName: "Whitechapel Road", group: 'brown', price: 60, houseCost: 50, mortgage: 30, rent: [4, 20, 60, 180, 320, 450] },
+      { id: 'oriental', name: 'Oriental Avenue', ukName: "The Angel, Islington", group: 'lightblue', price: 100, houseCost: 50, mortgage: 50, rent: [6, 30, 90, 270, 400, 550] },
+      { id: 'vermont', name: 'Vermont Avenue', ukName: "Euston Road", group: 'lightblue', price: 100, houseCost: 50, mortgage: 50, rent: [6, 30, 90, 270, 400, 550] },
+      { id: 'connecticut', name: 'Connecticut Avenue', ukName: "Pentonville Road", group: 'lightblue', price: 120, houseCost: 50, mortgage: 60, rent: [8, 40, 100, 300, 450, 600] },
+      { id: 'stcharles', name: 'St. Charles Place', ukName: "Pall Mall", group: 'pink', price: 140, houseCost: 100, mortgage: 70, rent: [10, 50, 150, 450, 625, 750] },
+      { id: 'states', name: 'States Avenue', ukName: "Whitehall", group: 'pink', price: 140, houseCost: 100, mortgage: 70, rent: [10, 50, 150, 450, 625, 750] },
+      { id: 'virginia', name: 'Virginia Avenue', ukName: "Northumberland Avenue", group: 'pink', price: 160, houseCost: 100, mortgage: 80, rent: [12, 60, 180, 500, 700, 900] },
+      { id: 'stjames', name: 'St. James Place', ukName: "Bow Street", group: 'orange', price: 180, houseCost: 100, mortgage: 90, rent: [14, 70, 200, 550, 750, 950] },
+      { id: 'tennessee', name: 'Tennessee Avenue', ukName: "Marlborough Street", group: 'orange', price: 180, houseCost: 100, mortgage: 90, rent: [14, 70, 200, 550, 750, 950] },
+      { id: 'newyork', name: 'New York Avenue', ukName: "Vine Street", group: 'orange', price: 200, houseCost: 100, mortgage: 100, rent: [16, 80, 220, 600, 800, 1000] },
+      { id: 'kentucky', name: 'Kentucky Avenue', ukName: "Strand", group: 'red', price: 220, houseCost: 150, mortgage: 110, rent: [18, 90, 250, 700, 875, 1050] },
+      { id: 'indiana', name: 'Indiana Avenue', ukName: "Fleet Street", group: 'red', price: 220, houseCost: 150, mortgage: 110, rent: [18, 90, 250, 700, 875, 1050] },
+      { id: 'illinois', name: 'Illinois Avenue', ukName: "Trafalgar Square", group: 'red', price: 240, houseCost: 150, mortgage: 120, rent: [20, 100, 300, 750, 925, 1100] },
+      { id: 'atlantic', name: 'Atlantic Avenue', ukName: "Leicester Square", group: 'yellow', price: 260, houseCost: 150, mortgage: 130, rent: [22, 110, 330, 800, 975, 1150] },
+      { id: 'ventnor', name: 'Ventnor Avenue', ukName: "Coventry Street", group: 'yellow', price: 260, houseCost: 150, mortgage: 130, rent: [22, 110, 330, 800, 975, 1150] },
+      { id: 'marvin', name: 'Marvin Gardens', ukName: "Piccadilly", group: 'yellow', price: 280, houseCost: 150, mortgage: 140, rent: [24, 120, 360, 850, 1025, 1200] },
+      { id: 'pacific', name: 'Pacific Avenue', ukName: "Regent Street", group: 'green', price: 300, houseCost: 200, mortgage: 150, rent: [26, 130, 390, 900, 1100, 1275] },
+      { id: 'northcarolina', name: 'North Carolina Avenue', ukName: "Oxford Street", group: 'green', price: 300, houseCost: 200, mortgage: 150, rent: [26, 130, 390, 900, 1100, 1275] },
+      { id: 'pennsylvania', name: 'Pennsylvania Avenue', ukName: "Bond Street", group: 'green', price: 320, houseCost: 200, mortgage: 160, rent: [28, 150, 450, 1000, 1200, 1400] },
+      { id: 'parkplace', name: 'Park Place', ukName: "Park Lane", group: 'darkblue', price: 350, houseCost: 200, mortgage: 175, rent: [35, 175, 500, 1100, 1300, 1500] },
+      { id: 'boardwalk', name: 'Boardwalk', ukName: "Mayfair", group: 'darkblue', price: 400, houseCost: 200, mortgage: 200, rent: [50, 200, 600, 1400, 1700, 2000] },
+      { id: 'reading_rr', name: 'Reading Railroad', ukName: "King's Cross Station", group: 'railroad', price: 200, houseCost: 0, mortgage: 100, rent: [25, 50, 100, 200] },
+      { id: 'penn_rr', name: 'Pennsylvania Railroad', ukName: "Marylebone Station", group: 'railroad', price: 200, houseCost: 0, mortgage: 100, rent: [25, 50, 100, 200] },
+      { id: 'bo_rr', name: 'B. & O. Railroad', ukName: "Fenchurch St Station", group: 'railroad', price: 200, houseCost: 0, mortgage: 100, rent: [25, 50, 100, 200] },
+      { id: 'shortline_rr', name: 'Short Line Railroad', ukName: "Liverpool Street Station", group: 'railroad', price: 200, houseCost: 0, mortgage: 100, rent: [25, 50, 100, 200] },
+      { id: 'electric_co', name: 'Electric Company', ukName: "Electric Company", group: 'utility', price: 150, houseCost: 0, mortgage: 75, rent: [4, 10] },
+      { id: 'water_works', name: 'Water Works', ukName: "Water Works", group: 'utility', price: 150, houseCost: 0, mortgage: 75, rent: [4, 10] }
     ];
 
     const TOKENS = ['🎩 Top Hat', '🚗 Race Car', '🐕 Dog', '🚢 Ship', '🥾 Boot', '☕ Thimble', '🛒 Cart', '🐈 Cat'];
@@ -1122,7 +1133,7 @@
           const pl = getPlayer(p.playerId);
           if (prop && pl && !currentGame.properties[prop.id]) {
             currentGame.properties[prop.id] = { ownerId: pl.id, houses: 0, mortgaged: false };
-            recordTx(pl.id, 'BANK', prop.price, `Bought ${prop.name}`, 'transfer');
+            recordTx(pl.id, 'BANK', prop.price, `Bought ${propName(prop)}`, 'transfer');
             broadcastState();
           }
         } else if (a === 'sell_prop') {
@@ -1351,9 +1362,23 @@
       } catch (e) {}
     }
 
+    function isUK() { return currentGame?.settings?.edition === 'UK'; }
+    function currSym() { return isUK() ? '£' : '$'; }
+    function propName(prop) { return (isUK() && prop?.ukName) ? prop.ukName : (prop?.name || ''); }
+    function propShortName(prop) {
+      return propName(prop)
+        .replace(' Avenue', '')
+        .replace(' Railroad', ' RR')
+        .replace(' Station', ' Stn');
+    }
+    function groupLabel(group) {
+      if (group === 'railroad' && isUK()) return 'Station';
+      return GROUP_COLORS[group]?.label || group;
+    }
     function fmtMoney(n) {
       const v = Number(n) || 0;
-      return (v < 0 ? '-$' : '$') + Math.abs(Math.round(v)).toLocaleString();
+      const sym = currSym();
+      return (v < 0 ? '-' + sym : sym) + Math.abs(Math.round(v)).toLocaleString();
     }
     function esc(s) {
       return String(s || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
@@ -1645,6 +1670,8 @@
       document.getElementById('lobbyCodeDisplay').textContent = currentGame.gameCode;
       document.getElementById('lobbyStartCash').textContent = fmtMoney(currentGame.settings.startCash);
       document.getElementById('lobbyPassGo').textContent = fmtMoney(currentGame.settings.passGoAmount);
+      const le = document.getElementById('lobbyEdition');
+      if (le) le.textContent = isUK() ? '🇬🇧 UK Classic (London)' : '🇺🇸 US Classic (Atlantic City)';
       document.getElementById('lobbyPlayerCount').textContent = currentGame.players.length;
       document.getElementById('lobbyMyTagBadge').innerHTML = `${esc(me?.token.split(' ')[0] || '')} You: ${esc(me?.name || '')}`;
 
@@ -1737,18 +1764,18 @@
       currentGame.offers.unshift({
         id: genId('off'),
         propId: prop.id,
-        propName: prop.name,
+        propName: propName(prop),
         fromPlayerId: buyer.id,
         toPlayerId: owner.id,
         amount,
         status: 'pending',
         createdAt: new Date().toISOString()
       });
-      logFeedEvent(`🤝 ${buyer.name} offered ${fmtMoney(amount)} to ${owner.name} for ${prop.name}.`);
+      logFeedEvent(`🤝 ${buyer.name} offered ${fmtMoney(amount)} to ${owner.name} for ${propName(prop)}.`);
       saveGame(currentGame);
       broadcastState();
       playSound('coin');
-      toast(`${buyer.name} sent a ${fmtMoney(amount)} offer for ${prop.name}!`, 'info');
+      toast(`${buyer.name} sent a ${fmtMoney(amount)} offer for ${propName(prop)}!`, 'info');
       renderGame();
       return true;
     }
@@ -1788,14 +1815,14 @@
           }
         });
         // Transfer cash from buyer to owner & record in ledger
-        recordTx(buyer.id, owner.id, offer.amount, `Property Sale: ${prop.name}`, 'transfer');
-        toast(`✅ Sold ${prop.name} to ${buyer.name} for ${fmtMoney(offer.amount)}!`);
+        recordTx(buyer.id, owner.id, offer.amount, `Property Sale: ${propName(prop)}`, 'transfer');
+        toast(`✅ Sold ${propName(prop)} to ${buyer.name} for ${fmtMoney(offer.amount)}!`);
       } else {
         offer.status = 'rejected';
-        logFeedEvent(`❌ ${owner.name} rejected ${buyer.name}'s ${fmtMoney(offer.amount)} offer for ${prop.name}.`);
+        logFeedEvent(`❌ ${owner.name} rejected ${buyer.name}'s ${fmtMoney(offer.amount)} offer for ${propName(prop)}.`);
         saveGame(currentGame);
         broadcastState();
-        toast(`Rejected offer for ${prop.name}.`, 'info');
+        toast(`Rejected offer for ${propName(prop)}.`, 'info');
       }
       renderGame();
     }
@@ -1894,6 +1921,8 @@
       }
       document.getElementById('btnClaimPot').disabled = disabledActions || !currentGame.settings.freeParkingEnabled || currentGame.freeParkingPot <= 0;
       document.getElementById('btnQuickGoAmt').textContent = `+${fmtMoney(currentGame.settings.passGoAmount)} from Bank`;
+      const lt = document.getElementById('luxTaxLabel'); if (lt) lt.textContent = isUK() ? 'Super Tax' : 'Luxury Tax';
+      const lta = document.getElementById('luxTaxAmt'); if (lta) lta.textContent = `Pay ${fmtMoney(100)} to Bank`;
       document.getElementById('btnClaimPotAmt').textContent = currentGame.settings.freeParkingEnabled ? `${fmtMoney(currentGame.freeParkingPot)} in pot` : 'Pot disabled';
       document.getElementById('btnUndoTx').disabled = !currentGame.transactions.some(t => t.kind !== 'system');
 
@@ -1960,8 +1989,8 @@
                       const mc = GROUP_COLORS[prop.group];
                       const canOffer = p.id !== me.id && !me.surrendered && !p.surrendered && currentGame.status === 'active';
                       return canOffer
-                        ? `<button data-make-offer="${prop.id}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold shadow-xs hover:opacity-90 transition" style="background:${mc.bg};color:${mc.text}" title="Offer to buy ${esc(prop.name)}">${esc(prop.name.replace(' Avenue','').replace(' Railroad',' RR'))} • Offer</button>`
-                        : `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold" style="background:${mc.bg};color:${mc.text}">${esc(prop.name.replace(' Avenue','').replace(' Railroad',' RR'))}</span>`;
+                        ? `<button data-make-offer="${prop.id}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold shadow-xs hover:opacity-90 transition" style="background:${mc.bg};color:${mc.text}" title="Offer to buy ${esc(propName(prop))}">${esc(propShortName(prop))} • Offer</button>`
+                        : `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold" style="background:${mc.bg};color:${mc.text}">${esc(propShortName(prop))}</span>`;
                     }).join('');
                   })()}
                 </div>
@@ -2047,7 +2076,7 @@
       const grp = document.getElementById('propFilterGroup').value;
       const me = getMe();
       const grid = document.getElementById('propertiesGrid');
-      const filtered = PROPERTIES.filter(p => (!q || p.name.toLowerCase().includes(q)) && (grp === 'all' || p.group === grp));
+      const filtered = PROPERTIES.filter(p => (!q || propName(p).toLowerCase().includes(q) || p.name.toLowerCase().includes(q)) && (grp === 'all' || p.group === grp));
       grid.innerHTML = filtered.map(p => {
         const meta = GROUP_COLORS[p.group];
         const st = currentGame.properties[p.id];
@@ -2055,11 +2084,11 @@
         return `
           <div class="bg-white rounded-2xl border border-emerald-900/10 shadow-sm overflow-hidden flex flex-col">
             <div class="px-3.5 py-2 flex items-center justify-between" style="background:${meta.bg};color:${meta.text}">
-              <span class="text-xs font-extrabold truncate">${esc(p.name)}</span>
-              <span class="text-[11px] font-bold ml-2">$${p.price}</span>
+              <span class="text-xs font-extrabold truncate">${esc(propName(p))}</span>
+              <span class="text-[11px] font-bold ml-2">${fmtMoney(p.price)}</span>
             </div>
             <div class="p-3 text-xs space-y-2 flex-1 flex flex-col">
-              <div class="flex justify-between text-slate-500"><span>${meta.label}</span><span>Mort. $${p.mortgage}</span></div>
+              <div class="flex justify-between text-slate-500"><span>${groupLabel(p.group)}</span><span>Mort. ${fmtMoney(p.mortgage)}</span></div>
               ${owner ? `
                 <div class="bg-emerald-50 border border-emerald-100 rounded-lg px-2.5 py-1.5 font-semibold text-emerald-900 flex items-center justify-between gap-2">
                   <span class="truncate">Owner: ${esc(owner.name)}</span>
@@ -2070,7 +2099,7 @@
                       : '')}
                 </div>
               ` : `
-                <button data-buy-prop="${p.id}" ${me?.surrendered ? 'disabled' : ''} class="mt-auto w-full py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] disabled:opacity-40">Buy as ${esc(me?.name || '')} ($${p.price})</button>
+                <button data-buy-prop="${p.id}" ${me?.surrendered ? 'disabled' : ''} class="mt-auto w-full py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] disabled:opacity-40">Buy as ${esc(me?.name || '')} (${fmtMoney(p.price)})</button>
               `}
             </div>
           </div>
@@ -2331,7 +2360,7 @@
           status: 'lobby',
           winnerId: null,
           createdAt: new Date().toISOString(),
-          settings: { startCash, passGoAmount, freeParkingEnabled: document.getElementById('cgFreeParking').checked },
+          settings: { edition: document.getElementById('cgEdition').value || 'US', startCash, passGoAmount, freeParkingEnabled: document.getElementById('cgFreeParking').checked },
           freeParkingPot: 0,
           players: [hostPlayer],
           properties: {},
@@ -2564,8 +2593,9 @@
       });
       document.getElementById('btnPayLuxuryTax').addEventListener('click', () => {
         const dest = currentGame.settings.freeParkingEnabled ? 'POT' : 'BANK';
-        recordTx(getMe().id, dest, 100, 'Luxury Tax', 'tax');
-        toast(`${getMe().name} paid $100 Luxury Tax (visible to all)!`, 'tax');
+        const label = isUK() ? 'Super Tax' : 'Luxury Tax';
+        recordTx(getMe().id, dest, 100, label, 'tax');
+        toast(`${getMe().name} paid ${fmtMoney(100)} ${label} (visible to all)!`, 'tax');
       });
       document.getElementById('btnReceiveBank').addEventListener('click', () => {
         document.getElementById('rcvReason').value = 'Chance Card';
@@ -2667,8 +2697,8 @@
         const meta = GROUP_COLORS[prop.group];
         document.getElementById('offerPropDetails').innerHTML = `
           <div class="flex items-center justify-between gap-2">
-            <span class="px-2 py-0.5 rounded text-[11px] font-bold" style="background:${meta.bg};color:${meta.text}">${esc(prop.name)}</span>
-            <span class="font-bold text-slate-600">List: $${prop.price}</span>
+            <span class="px-2 py-0.5 rounded text-[11px] font-bold" style="background:${meta.bg};color:${meta.text}">${esc(propName(prop))}</span>
+            <span class="font-bold text-slate-600">List: ${fmtMoney(prop.price)}</span>
           </div>
           <p class="mt-2 text-slate-600">Current Owner: <strong class="text-slate-900">${esc(owner.name)}</strong></p>
         `;
@@ -2725,24 +2755,24 @@
           const prop = PROPERTIES.find(x => x.id === buy.dataset.buyProp);
           if (prop && me) {
             if (!isHostPeer && sendActionToHost('buy_prop', { playerId: me.id, propId: prop.id })) {
-              toast(`Buying ${prop.name}...`, 'info');
+              toast(`Buying ${propName(prop)}...`, 'info');
               return;
             }
             currentGame.properties[prop.id] = { ownerId: me.id, houses: 0, mortgaged: false };
-            recordTx(me.id, 'BANK', prop.price, `Bought ${prop.name}`, 'transfer');
-            toast(`Bought ${prop.name} for $${prop.price}`);
+            recordTx(me.id, 'BANK', prop.price, `Bought ${propName(prop)}`, 'transfer');
+            toast(`Bought ${propName(prop)} for ${fmtMoney(prop.price)}`);
           }
         } else if (sell) {
           const prop = PROPERTIES.find(x => x.id === sell.dataset.sellProp);
           if (prop) {
             if (!isHostPeer && sendActionToHost('sell_prop', { playerId: me.id, propId: prop.id })) {
-              toast(`Releasing ${prop.name}...`, 'info');
+              toast(`Releasing ${propName(prop)}...`, 'info');
               return;
             }
             delete currentGame.properties[prop.id];
             saveGame(currentGame);
             renderGame();
-            toast(`Released ${prop.name} to Bank.`, 'info');
+            toast(`Released ${propName(prop)} to Bank.`, 'info');
           }
         }
       });
