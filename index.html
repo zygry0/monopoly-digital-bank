@@ -140,10 +140,16 @@
             <p class="text-xs text-emerald-100 truncate">Waiting for all players to click Ready</p>
           </div>
         </div>
-        <button id="btnLobbyShareLink" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-bold transition shrink-0">
-          <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
-          <span class="hidden sm:inline">Copy Join Link</span>
-        </button>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="btnLobbyShareLink" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/20 text-xs font-bold transition">
+            <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Copy Join Link</span>
+          </button>
+          <button id="btnDisbandLobby" class="hidden inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow transition" title="Disband lobby & wipe game storage">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            <span class="hidden sm:inline">Disband</span>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -1432,7 +1438,9 @@
 
       // Gamemaster Start Button
       const sBtn = document.getElementById('btnStartGame');
+      const dBtn = document.getElementById('btnDisbandLobby');
       const hint = document.getElementById('lobbyStartHint');
+      if (dBtn) dBtn.classList.toggle('hidden', !me?.isHost);
       const allReady = currentGame.players.length >= 2 && readyCount === currentGame.players.length;
       if (me?.isHost) {
         sBtn.classList.remove('hidden');
@@ -1938,6 +1946,21 @@
 
       // Lobby controls
       document.getElementById('btnLobbyBackHome').addEventListener('click', () => showView('home'));
+      document.getElementById('btnDisbandLobby').addEventListener('click', () => {
+        if (!currentGame) return;
+        const code = currentGame.gameCode;
+        confirmAction(
+          `Disband Lobby ${code}?`,
+          'This disconnects all joined players and permanently deletes this game and its player data from storage.',
+          () => {
+            deleteGame(code);
+            currentGame = null;
+            myPlayerId = null;
+            showView('home');
+            toast(`Lobby ${code} disbanded & storage cleared.`, 'info');
+          }
+        );
+      });
       document.getElementById('btnCopyCode').addEventListener('click', () => copyText(currentGame.gameCode, 'Copied 6-digit code!'));
       document.getElementById('btnLobbyShareLink').addEventListener('click', () => copyText(buildJoinUrl(currentGame.gameCode), 'Copied join link!'));
       document.getElementById('btnToggleReady').addEventListener('click', () => {
