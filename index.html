@@ -305,6 +305,9 @@
         <select id="switchPlayerSelectMobile" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"></select>
       </div>
 
+      <!-- Incoming Property Offers Banner (shown when current player has pending offers) -->
+      <div id="incomingOffersWrap" class="hidden space-y-2.5"></div>
+
       <!-- TAB: MY WALLET -->
       <section id="gtab-wallet" class="gtab-panel grid grid-cols-1 lg:grid-cols-12 gap-5">
         <!-- Balance Card + Actions -->
@@ -727,6 +730,39 @@
       </form>
     </div>
 
+
+    <!-- Make Property Offer Modal -->
+    <div id="modal-offer" class="hidden animate-pop bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-base font-extrabold text-slate-900 flex items-center gap-2">
+          <i data-lucide="handshake" class="w-4 h-4 text-emerald-700"></i> Make Property Offer
+        </h2>
+        <button data-close-modal class="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div id="offerPropDetails" class="mb-4 p-3 rounded-xl border border-slate-200 bg-slate-50 text-xs"></div>
+      <form id="formMakeOffer" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">Your Offer Amount ($)</label>
+          <div class="relative">
+            <span class="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-slate-400 text-lg">$</span>
+            <input id="offerAmount" type="number" min="1" step="1" required class="w-full rounded-xl border border-slate-300 pl-8 pr-4 py-2.5 text-xl font-black text-emerald-900" />
+          </div>
+          <div class="flex flex-wrap gap-1.5 mt-2">
+            <button type="button" data-offer-add="25" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-xs font-bold">+$25</button>
+            <button type="button" data-offer-add="50" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-xs font-bold">+$50</button>
+            <button type="button" data-offer-add="100" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-xs font-bold">+$100</button>
+            <button type="button" data-offer-add="200" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-xs font-bold">+$200</button>
+            <button type="button" id="btnOfferClear" class="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold">Clear</button>
+          </div>
+        </div>
+        <p class="text-[11px] text-slate-500">The owner can accept or reject your offer. If accepted, money and deed transfer automatically.</p>
+        <div class="flex gap-2.5">
+          <button type="button" data-close-modal class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm">Cancel</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl emerald-gradient text-white font-extrabold text-sm shadow">Send Offer</button>
+        </div>
+      </form>
+    </div>
+
     <!-- Confirm Modal -->
     <div id="modal-confirm" class="hidden animate-pop bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6">
       <h2 id="confirmTitle" class="text-base font-extrabold text-slate-900 mb-2">Confirm</h2>
@@ -948,6 +984,7 @@
     let html5Scanner = null;
     let scannerMode = 'pay'; // 'pay' | 'join'
     let pendingConfirmFn = null;
+    let activeOfferPropId = null;
     let lastShownTaxId = null;
     let winnerShownForCode = null;
 
@@ -1095,6 +1132,10 @@
             broadcastState();
             renderGame();
           }
+        } else if (a === 'create_offer') {
+          createOfferOnHost(p.fromPlayerId, p.propId, p.amount);
+        } else if (a === 'respond_offer') {
+          respondOfferOnHost(p.offerId, p.responderId, p.accept);
         }
       }
     }
@@ -1395,7 +1436,7 @@
 
     function openModal(id) {
       document.getElementById('modalBackdrop').classList.remove('hidden');
-      ['modal-create', 'modal-join', 'modal-scanner', 'modal-send', 'modal-myqr', 'modal-tax', 'modal-receive', 'modal-confirm', 'modal-winner'].forEach(m => {
+      ['modal-create', 'modal-join', 'modal-scanner', 'modal-send', 'modal-myqr', 'modal-tax', 'modal-receive', 'modal-offer', 'modal-confirm', 'modal-winner'].forEach(m => {
         document.getElementById(m).classList.toggle('hidden', m !== id);
       });
       if (window.lucide) lucide.createIcons();
@@ -1666,6 +1707,135 @@
       if (window.lucide) lucide.createIcons();
     }
 
+
+    function ensureOffersArray() {
+      if (currentGame && !Array.isArray(currentGame.offers)) currentGame.offers = [];
+    }
+
+    function createOffer(fromPid, propId, rawAmount) {
+      const amount = Math.round(Number(rawAmount));
+      if (!amount || amount <= 0) {
+        toast('Enter a valid offer amount greater than $0.', 'error');
+        return false;
+      }
+      if (!isHostPeer && clientConn && clientConn.open) {
+        sendActionToHost('create_offer', { fromPlayerId: fromPid, propId, amount });
+        return true;
+      }
+      return createOfferOnHost(fromPid, propId, amount);
+    }
+
+    function createOfferOnHost(fromPid, propId, rawAmount) {
+      ensureOffersArray();
+      const amount = Math.round(Number(rawAmount));
+      const prop = PROPERTIES.find(p => p.id === propId);
+      const st = currentGame.properties[propId];
+      const buyer = getPlayer(fromPid);
+      const owner = st?.ownerId ? getPlayer(st.ownerId) : null;
+      if (!prop || !buyer || !owner || buyer.id === owner.id || amount <= 0) return false;
+
+      currentGame.offers.unshift({
+        id: genId('off'),
+        propId: prop.id,
+        propName: prop.name,
+        fromPlayerId: buyer.id,
+        toPlayerId: owner.id,
+        amount,
+        status: 'pending',
+        createdAt: new Date().toISOString()
+      });
+      logFeedEvent(`🤝 ${buyer.name} offered ${fmtMoney(amount)} to ${owner.name} for ${prop.name}.`);
+      saveGame(currentGame);
+      broadcastState();
+      playSound('coin');
+      toast(`${buyer.name} sent a ${fmtMoney(amount)} offer for ${prop.name}!`, 'info');
+      renderGame();
+      return true;
+    }
+
+    function respondOffer(offerId, responderId, accept) {
+      if (!isHostPeer && clientConn && clientConn.open) {
+        sendActionToHost('respond_offer', { offerId, responderId, accept });
+        return;
+      }
+      respondOfferOnHost(offerId, responderId, accept);
+    }
+
+    function respondOfferOnHost(offerId, responderId, accept) {
+      ensureOffersArray();
+      const offer = currentGame.offers.find(o => o.id === offerId && o.status === 'pending');
+      if (!offer || offer.toPlayerId !== responderId) return;
+      const buyer = getPlayer(offer.fromPlayerId);
+      const owner = getPlayer(offer.toPlayerId);
+      const prop = PROPERTIES.find(p => p.id === offer.propId);
+      const st = currentGame.properties[offer.propId];
+      if (!buyer || !owner || !prop || !st || st.ownerId !== owner.id) {
+        offer.status = 'rejected';
+        saveGame(currentGame);
+        broadcastState();
+        renderGame();
+        return;
+      }
+
+      if (accept) {
+        offer.status = 'accepted';
+        // Transfer ownership to buyer
+        currentGame.properties[offer.propId].ownerId = buyer.id;
+        // Auto-cancel any other pending offers for this same property
+        currentGame.offers.forEach(o => {
+          if (o.id !== offer.id && o.propId === offer.propId && o.status === 'pending') {
+            o.status = 'rejected';
+          }
+        });
+        // Transfer cash from buyer to owner & record in ledger
+        recordTx(buyer.id, owner.id, offer.amount, `Property Sale: ${prop.name}`, 'transfer');
+        toast(`✅ Sold ${prop.name} to ${buyer.name} for ${fmtMoney(offer.amount)}!`);
+      } else {
+        offer.status = 'rejected';
+        logFeedEvent(`❌ ${owner.name} rejected ${buyer.name}'s ${fmtMoney(offer.amount)} offer for ${prop.name}.`);
+        saveGame(currentGame);
+        broadcastState();
+        toast(`Rejected offer for ${prop.name}.`, 'info');
+      }
+      renderGame();
+    }
+
+    function renderIncomingOffers() {
+      ensureOffersArray();
+      const me = getMe();
+      const wrap = document.getElementById('incomingOffersWrap');
+      if (!wrap || !me) return;
+      const pending = currentGame.offers.filter(o => o.status === 'pending' && o.toPlayerId === me.id);
+      if (!pending.length) {
+        wrap.classList.add('hidden');
+        wrap.innerHTML = '';
+        return;
+      }
+      wrap.classList.remove('hidden');
+      wrap.innerHTML = pending.map(o => {
+        const buyer = getPlayer(o.fromPlayerId);
+        const prop = PROPERTIES.find(p => p.id === o.propId);
+        const meta = prop ? GROUP_COLORS[prop.group] : { bg: '#0b4a2f', text: '#fff' };
+        return `
+          <div class="bg-amber-50 border-2 border-amber-400 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="min-w-0">
+              <span class="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-amber-800">
+                <i data-lucide="handshake" class="w-3.5 h-3.5"></i> Incoming Property Offer
+              </span>
+              <p class="text-sm font-extrabold text-slate-900 mt-0.5 flex items-center gap-2 flex-wrap">
+                <span>${esc(buyer?.name || 'Player')} offers <span class="text-emerald-800">${fmtMoney(o.amount)}</span> for</span>
+                <span class="px-2 py-0.5 rounded-md text-[11px] font-bold" style="background:${meta.bg};color:${meta.text}">${esc(o.propName)}</span>
+              </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button data-offer-accept="${o.id}" class="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow transition">Accept</button>
+              <button data-offer-reject="${o.id}" class="px-4 py-2 rounded-xl bg-rose-100 hover:bg-rose-600 text-rose-800 hover:text-white text-xs font-extrabold transition">Reject</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
     function renderGame() {
       if (!currentGame) return;
       const me = getMe();
@@ -1731,6 +1901,8 @@
       document.getElementById('myQrOwnerName').textContent = me.name;
       renderQr('walletMyQr', buildPayTag(currentGame.gameCode, me.id), 148);
 
+      renderIncomingOffers();
+
       // Wallet Feed
       const feedEl = document.getElementById('walletFeedList');
       if (!currentGame.transactions.length) {
@@ -1777,6 +1949,22 @@
               <div class="mt-3 flex items-baseline justify-between bg-slate-50 rounded-xl px-3 py-2">
                 <span class="text-xs text-slate-500">Cash</span>
                 <span class="text-lg font-black">${fmtMoney(p.balance)}</span>
+              </div>
+              <div class="mt-2.5">
+                <p class="text-[10px] font-bold uppercase text-slate-400 mb-1">Properties (${a.count})</p>
+                <div class="flex flex-wrap gap-1">
+                  ${(() => {
+                    const ownedList = PROPERTIES.filter(prop => currentGame.properties[prop.id]?.ownerId === p.id);
+                    if (!ownedList.length) return `<span class="text-[11px] text-slate-400">None yet</span>`;
+                    return ownedList.map(prop => {
+                      const mc = GROUP_COLORS[prop.group];
+                      const canOffer = p.id !== me.id && !me.surrendered && !p.surrendered && currentGame.status === 'active';
+                      return canOffer
+                        ? `<button data-make-offer="${prop.id}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold shadow-xs hover:opacity-90 transition" style="background:${mc.bg};color:${mc.text}" title="Offer to buy ${esc(prop.name)}">${esc(prop.name.replace(' Avenue','').replace(' Railroad',' RR'))} • Offer</button>`
+                        : `<span class="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold" style="background:${mc.bg};color:${mc.text}">${esc(prop.name.replace(' Avenue','').replace(' Railroad',' RR'))}</span>`;
+                    }).join('');
+                  })()}
+                </div>
               </div>
               ${(me?.isHost && p.id !== me.id) ? `
                 <button data-kick-player="${p.id}" class="mt-2.5 w-full py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-[11px] font-bold transition">
@@ -1873,9 +2061,13 @@
             <div class="p-3 text-xs space-y-2 flex-1 flex flex-col">
               <div class="flex justify-between text-slate-500"><span>${meta.label}</span><span>Mort. $${p.mortgage}</span></div>
               ${owner ? `
-                <div class="bg-emerald-50 border border-emerald-100 rounded-lg px-2.5 py-1.5 font-semibold text-emerald-900 flex justify-between">
-                  <span>Owner: ${esc(owner.name)}</span>
-                  ${st.ownerId === me?.id ? `<button data-sell-prop="${p.id}" class="text-rose-600 font-bold text-[11px]">Release</button>` : ''}
+                <div class="bg-emerald-50 border border-emerald-100 rounded-lg px-2.5 py-1.5 font-semibold text-emerald-900 flex items-center justify-between gap-2">
+                  <span class="truncate">Owner: ${esc(owner.name)}</span>
+                  ${st.ownerId === me?.id
+                    ? `<button data-sell-prop="${p.id}" class="text-rose-600 font-bold text-[11px] shrink-0">Release</button>`
+                    : (!me?.surrendered && currentGame.status === 'active'
+                      ? `<button data-make-offer="${p.id}" class="px-2 py-0.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[10px] shrink-0">Make Offer</button>`
+                      : '')}
                 </div>
               ` : `
                 <button data-buy-prop="${p.id}" ${me?.surrendered ? 'disabled' : ''} class="mt-auto w-full py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-[11px] disabled:opacity-40">Buy as ${esc(me?.name || '')} ($${p.price})</button>
@@ -2143,6 +2335,7 @@
           freeParkingPot: 0,
           players: [hostPlayer],
           properties: {},
+          offers: [],
           transactions: []
         };
         myPlayerId = hostId;
@@ -2454,8 +2647,59 @@
         );
       });
 
-      // Active Game Kick Player button
+      // Accept / Reject incoming property offers
+      document.getElementById('incomingOffersWrap').addEventListener('click', e => {
+        const acc = e.target.closest('[data-offer-accept]');
+        const rej = e.target.closest('[data-offer-reject]');
+        const me = getMe();
+        if (!me) return;
+        if (acc) respondOffer(acc.dataset.offerAccept, me.id, true);
+        if (rej) respondOffer(rej.dataset.offerReject, me.id, false);
+      });
+
+      // Open Make Offer modal helper
+      function openMakeOfferModal(propId) {
+        const prop = PROPERTIES.find(x => x.id === propId);
+        const st = prop ? currentGame.properties[prop.id] : null;
+        const owner = st?.ownerId ? getPlayer(st.ownerId) : null;
+        if (!prop || !owner) return;
+        activeOfferPropId = prop.id;
+        const meta = GROUP_COLORS[prop.group];
+        document.getElementById('offerPropDetails').innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2 py-0.5 rounded text-[11px] font-bold" style="background:${meta.bg};color:${meta.text}">${esc(prop.name)}</span>
+            <span class="font-bold text-slate-600">List: $${prop.price}</span>
+          </div>
+          <p class="mt-2 text-slate-600">Current Owner: <strong class="text-slate-900">${esc(owner.name)}</strong></p>
+        `;
+        document.getElementById('offerAmount').value = prop.price;
+        openModal('modal-offer');
+      }
+
+      document.querySelectorAll('[data-offer-add]').forEach(chip => {
+        chip.addEventListener('click', () => {
+          const inp = document.getElementById('offerAmount');
+          inp.value = (Number(inp.value) || 0) + Number(chip.dataset.offerAdd);
+        });
+      });
+      document.getElementById('btnOfferClear').addEventListener('click', () => { document.getElementById('offerAmount').value = ''; });
+      document.getElementById('formMakeOffer').addEventListener('submit', e => {
+        e.preventDefault();
+        const me = getMe();
+        const amt = document.getElementById('offerAmount').value;
+        if (activeOfferPropId && me && createOffer(me.id, activeOfferPropId, amt)) {
+          closeModals();
+          if (!isHostPeer) toast('Offer sent to property owner!', 'info');
+        }
+      });
+
+      // Active Game Kick Player & Make Offer buttons
       document.getElementById('allPlayersGrid').addEventListener('click', e => {
+        const offerBtn = e.target.closest('[data-make-offer]');
+        if (offerBtn) {
+          openMakeOfferModal(offerBtn.dataset.makeOffer);
+          return;
+        }
         const kickBtn = e.target.closest('[data-kick-player]');
         if (!kickBtn) return;
         const target = getPlayer(kickBtn.dataset.kickPlayer);
@@ -2469,6 +2713,11 @@
       document.getElementById('propSearch').addEventListener('input', renderProperties);
       document.getElementById('propFilterGroup').addEventListener('change', renderProperties);
       document.getElementById('propertiesGrid').addEventListener('click', e => {
+        const offerBtn = e.target.closest('[data-make-offer]');
+        if (offerBtn) {
+          openMakeOfferModal(offerBtn.dataset.makeOffer);
+          return;
+        }
         const buy = e.target.closest('[data-buy-prop]');
         const sell = e.target.closest('[data-sell-prop]');
         const me = getMe();
