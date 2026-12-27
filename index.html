@@ -10,6 +10,7 @@
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -134,6 +135,7 @@
             <div class="flex items-center gap-2">
               <h1 id="lobbyGameName" class="text-base sm:text-lg font-extrabold truncate">Game Lobby</h1>
               <span class="px-2 py-0.5 text-[10px] font-bold uppercase rounded-full bg-amber-400 text-emerald-950">Lobby</span>
+              <span id="lobbyNetBadge" class="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-full bg-white/15 border border-white/20 text-emerald-100"><span class="w-1.5 h-1.5 rounded-full bg-amber-300"></span>Connecting</span>
             </div>
             <p class="text-xs text-emerald-100 truncate">Waiting for all players to click Ready</p>
           </div>
@@ -174,7 +176,7 @@
           </div>
         </div>
         <p class="text-[11px] text-slate-400 mt-3 leading-relaxed">
-          Open this link in another browser tab to test live multi-player sync on this device. For separate phones over the internet, connect the included <code class="font-mono-code">schema.sql</code> backend.
+          Live multi-device sync runs automatically via <strong>PeerJS (WebRTC)</strong>—phones can scan the QR or enter the 6-digit code directly. Keep the Gamemaster’s tab open during the game.
         </p>
       </div>
 
@@ -233,6 +235,7 @@
             <div class="flex items-center gap-2 flex-wrap">
               <h1 id="gameTitle" class="text-sm sm:text-base font-extrabold tracking-tight truncate">Monopoly</h1>
               <span id="gameCodePill" class="px-2 py-0.5 text-[10px] font-bold bg-white/15 border border-white/25 rounded-full font-mono-code">000000</span>
+              <span id="gameNetBadge" class="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold rounded-full bg-white/15 border border-white/20 text-emerald-100"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>Live</span>
             </div>
             <p class="text-[11px] text-emerald-100 truncate">
               Player Tag: <span id="gameMyTag" class="font-bold text-amber-300"></span>
@@ -570,7 +573,7 @@
         </div>
         <div class="flex gap-2.5 pt-2">
           <button type="button" data-close-modal class="flex-1 py-2.5 rounded-xl border border-slate-300 text-slate-700 font-semibold text-sm">Cancel</button>
-          <button type="submit" class="flex-1 py-2.5 rounded-xl emerald-gradient text-white font-extrabold text-sm shadow">Join Lobby</button>
+          <button id="btnJoinSubmit" type="submit" class="flex-1 py-2.5 rounded-xl emerald-gradient text-white font-extrabold text-sm shadow disabled:opacity-50">Join Lobby</button>
         </div>
       </form>
     </div>
@@ -814,10 +817,15 @@
       if (broadcast && syncChannel) {
         try { syncChannel.postMessage({ type: 'game_updated', gameCode: game.gameCode }); } catch (e) {}
       }
+      if (broadcast && isHostPeer) { broadcastState(); }
     }
 
     function loadGame(code) { return storeGet(GAME_PREFIX + code); }
     function deleteGame(code) {
+      if (isHostPeer && currentGame?.gameCode === code) {
+        hostConnections.forEach(c => { try { c.send({ type: 'game_deleted' }); } catch (e) {} });
+        teardownPeer();
+      }
       storeDel(GAME_PREFIX + code);
       storeSet(INDEX_KEY, getIndex().filter(x => x.gameCode !== code));
       if (syncChannel) {
@@ -838,6 +846,268 @@
     let pendingConfirmFn = null;
     let lastShownTaxId = null;
     let winnerShownForCode = null;
+
+    // =========================================================================
+    // 3B. PEERJS (WEBRTC) LIVE MULTI-DEVICE SYNC
+    // =========================================================================
+    const PEER_PREFIX = 'mdb-zygry0-game-';
+    let peer = null;
+    let isHostPeer = false;
+    let hostConnections = []; // Host holds DataConnection[] to guests
+    let clientConn = null;    // Guest holds single DataConnection to host
+    let netStatus = 'local';  // 'local' | 'connecting' | 'live' | 'error'
+
+    function updateNetBadges(labelOverride) {
+      let text = labelOverride;
+      let dotColor = 'bg-slate-300';
+      if (!text) {
+        if (netStatus === 'live') {
+          dotColor = 'bg-emerald-400';
+          text = isHostPeer ? `Host • ${hostConnections.length} joined` : 'Live Sync';
+        } else if (netStatus === 'connecting') {
+          dotColor = 'bg-amber-300';
+          text = 'Connecting...';
+        } else if (netStatus === 'error') {
+          dotColor = 'bg-rose-400';
+          text = 'Offline / Local';
+        } else {
+          dotColor = 'bg-slate-300';
+          text = 'Local Only';
+        }
+      }
+      ['lobbyNetBadge', 'gameNetBadge'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${dotColor}"></span>${esc(text)}`;
+      });
+    }
+
+    function teardownPeer() {
+      hostConnections.forEach(c => { try { c.close(); } catch (e) {} });
+      hostConnections = [];
+      if (clientConn) { try { clientConn.close(); } catch (e) {} clientConn = null; }
+      if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+      isHostPeer = false;
+      netStatus = 'local';
+      updateNetBadges();
+    }
+
+    function broadcastState() {
+      if (!isHostPeer || !currentGame) return;
+      const payload = { type: 'state_sync', game: currentGame };
+      hostConnections = hostConnections.filter(c => c && c.open);
+      hostConnections.forEach(c => {
+        try { c.send(payload); } catch (e) {}
+      });
+      updateNetBadges();
+    }
+
+    function handleGuestMessageOnHost(conn, msg) {
+      if (!msg || !currentGame) return;
+      if (msg.type === 'join_request') {
+        if (currentGame.players.length >= 8) {
+          try { conn.send({ type: 'join_error', message: 'Lobby is full (8/8 players).' }); } catch (e) {}
+          return;
+        }
+        const pid = genId('p');
+        const np = {
+          id: pid,
+          name: String(msg.player?.name || 'Player').slice(0, 24),
+          token: msg.player?.token || TOKENS[currentGame.players.length % TOKENS.length],
+          color: msg.player?.color || COLORS[currentGame.players.length % COLORS.length].value,
+          balance: currentGame.settings.startCash,
+          ready: false,
+          isHost: false,
+          surrendered: false
+        };
+        currentGame.players.push(np);
+        saveGame(currentGame);
+        try { conn.send({ type: 'join_ack', playerId: pid, game: currentGame }); } catch (e) {}
+        broadcastState();
+        toast(`${np.name} joined the lobby!`);
+        if (currentGame.status === 'lobby') renderLobby();
+        else renderGame();
+        return;
+      }
+
+      if (msg.type === 'action') {
+        const a = msg.action;
+        const p = msg.payload || {};
+        if (a === 'toggle_ready') {
+          const pl = getPlayer(p.playerId);
+          if (pl) { pl.ready = !pl.ready; saveGame(currentGame); broadcastState(); renderLobby(); }
+        } else if (a === 'tx') {
+          recordTx(p.from, p.to, p.amount, p.note, p.kind || 'transfer');
+          broadcastState();
+          if (p.kind === 'tax') toast(`${getLabel(p.from)} paid ${fmtMoney(p.amount)} (${p.note})!`, 'tax');
+        } else if (a === 'undo') {
+          undoLastTx();
+          broadcastState();
+        } else if (a === 'surrender') {
+          surrenderPlayer(p.playerId);
+          broadcastState();
+        } else if (a === 'buy_prop') {
+          const prop = PROPERTIES.find(x => x.id === p.propId);
+          const pl = getPlayer(p.playerId);
+          if (prop && pl && !currentGame.properties[prop.id]) {
+            currentGame.properties[prop.id] = { ownerId: pl.id, houses: 0, mortgaged: false };
+            recordTx(pl.id, 'BANK', prop.price, `Bought ${prop.name}`, 'transfer');
+            broadcastState();
+          }
+        } else if (a === 'sell_prop') {
+          if (currentGame.properties[p.propId]?.ownerId === p.playerId) {
+            delete currentGame.properties[p.propId];
+            saveGame(currentGame);
+            broadcastState();
+            renderGame();
+          }
+        }
+      }
+    }
+
+    function startHostPeer(gameCode) {
+      teardownPeer();
+      if (typeof Peer === 'undefined') {
+        netStatus = 'error';
+        updateNetBadges('PeerJS unavailable');
+        return;
+      }
+      isHostPeer = true;
+      netStatus = 'connecting';
+      updateNetBadges();
+      try {
+        peer = new Peer(PEER_PREFIX + gameCode, { debug: 0 });
+        peer.on('open', () => {
+          netStatus = 'live';
+          updateNetBadges();
+        });
+        peer.on('connection', conn => {
+          conn.on('open', () => {
+            if (!hostConnections.includes(conn)) hostConnections.push(conn);
+            updateNetBadges();
+          });
+          conn.on('data', data => handleGuestMessageOnHost(conn, data));
+          conn.on('close', () => {
+            hostConnections = hostConnections.filter(c => c !== conn);
+            updateNetBadges();
+          });
+        });
+        peer.on('error', err => {
+          console.warn('PeerJS Host error:', err);
+          if (err && err.type === 'unavailable-id') {
+            toast('Lobby code already active online; running locally.', 'info');
+          }
+          netStatus = 'error';
+          updateNetBadges();
+        });
+      } catch (e) {
+        netStatus = 'error';
+        updateNetBadges();
+      }
+    }
+
+    function sendActionToHost(action, payload) {
+      if (isHostPeer || !clientConn || !clientConn.open) return false;
+      try {
+        clientConn.send({ type: 'action', action, payload });
+        return true;
+      } catch (e) {
+        toast('Lost connection to host.', 'error');
+        return false;
+      }
+    }
+
+    function connectGuestToHost(code, playerDraft, onSuccess, onFail) {
+      teardownPeer();
+      if (typeof Peer === 'undefined') {
+        onFail('PeerJS failed to load. Check your internet connection.');
+        return;
+      }
+      isHostPeer = false;
+      netStatus = 'connecting';
+      updateNetBadges();
+
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          teardownPeer();
+          onFail(`Could not reach lobby ${code}. Make sure the Gamemaster's screen is still open and online.`);
+        }
+      }, 12000);
+
+      try {
+        peer = new Peer({ debug: 0 });
+        peer.on('open', () => {
+          const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
+          clientConn = conn;
+          conn.on('open', () => {
+            conn.send({ type: 'join_request', player: playerDraft });
+          });
+          conn.on('data', data => {
+            if (!data) return;
+            if (data.type === 'join_ack') {
+              settled = true;
+              clearTimeout(timer);
+              netStatus = 'live';
+              currentGame = data.game;
+              myPlayerId = data.playerId;
+              saveGame(currentGame, false);
+              updateNetBadges();
+              onSuccess();
+            } else if (data.type === 'join_error') {
+              settled = true;
+              clearTimeout(timer);
+              teardownPeer();
+              onFail(data.message || 'Could not join lobby.');
+            } else if (data.type === 'state_sync' && data.game) {
+              const prevStatus = currentGame?.status;
+              const prevTaxId = currentGame?.transactions?.find(t => t.kind === 'tax')?.id;
+              currentGame = data.game;
+              saveGame(currentGame, false);
+              const newTax = currentGame.transactions?.find(t => t.kind === 'tax');
+              if (newTax && newTax.id !== prevTaxId) {
+                playSound('tax');
+                toast(`${getLabel(newTax.from)} paid ${fmtMoney(newTax.amount)} (${newTax.note})!`, 'tax');
+              }
+              if (prevStatus === 'lobby' && currentGame.status === 'active') {
+                playSound('win');
+                showView('game');
+              } else if (currentGame.status === 'lobby') {
+                renderLobby();
+              } else {
+                renderGame();
+              }
+            } else if (data.type === 'game_deleted') {
+              toast('The Gamemaster deleted this game.', 'info');
+              teardownPeer();
+              currentGame = null;
+              myPlayerId = null;
+              showView('home');
+            }
+          });
+          conn.on('close', () => {
+            netStatus = 'error';
+            updateNetBadges('Disconnected');
+          });
+        });
+        peer.on('error', err => {
+          if (!settled) {
+            settled = true;
+            clearTimeout(timer);
+            teardownPeer();
+            onFail(`Lobby ${code} not found online. Make sure the Gamemaster's tab is open.`);
+          }
+        });
+      } catch (e) {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          teardownPeer();
+          onFail('Unable to initialize WebRTC connection.');
+        }
+      }
+    }
+
 
     function playSound(type = 'coin') {
       if (isMuted) return;
@@ -977,6 +1247,10 @@
     // 5. CORE GAME TRANSACTIONS, SURRENDER & WINNER DETECTION
     // =========================================================================
     function recordTx(from, to, amount, note, kind = 'transfer') {
+      if (!isHostPeer && clientConn && clientConn.open) {
+        sendActionToHost('tx', { from, to, amount: Math.round(Number(amount)), note, kind });
+        return true;
+      }
       const amt = Math.round(Number(amount));
       if (kind !== 'system' && (!amt || amt <= 0)) {
         toast('Enter a valid amount greater than $0.', 'error');
@@ -1017,6 +1291,7 @@
     }
 
     function undoLastTx() {
+      if (!isHostPeer && clientConn && clientConn.open) { sendActionToHost('undo', {}); return; }
       const last = currentGame.transactions.find(t => t.kind !== 'system');
       if (!last) return;
       if (last.to === 'POT') currentGame.freeParkingPot -= last.amount;
@@ -1066,6 +1341,7 @@
     }
 
     function surrenderPlayer(pid) {
+      if (!isHostPeer && clientConn && clientConn.open) { sendActionToHost('surrender', { playerId: pid }); return; }
       const p = getPlayer(pid);
       if (!p || p.surrendered) return;
       p.surrendered = true;
@@ -1170,6 +1446,7 @@
         sBtn.classList.add('hidden');
         hint.textContent = 'Waiting for the Gamemaster to start the game.';
       }
+      updateNetBadges();
       if (window.lucide) lucide.createIcons();
     }
 
@@ -1286,6 +1563,7 @@
       renderLedger();
       renderProperties();
       renderDbView();
+      updateNetBadges();
       if (window.lucide) lucide.createIcons();
 
       if (currentGame.status === 'ended' && currentGame.winnerId && winnerShownForCode !== currentGame.gameCode) {
@@ -1551,6 +1829,7 @@
             currentGame = g;
             myPlayerId = g.players[0]?.id || null;
             winnerShownForCode = g.status === 'ended' ? g.gameCode : null;
+            startHostPeer(g.gameCode);
             showView(g.status === 'lobby' ? 'lobby' : 'game');
           }
         } else if (delBtn) {
@@ -1593,42 +1872,68 @@
         myPlayerId = hostId;
         winnerShownForCode = null;
         saveGame(currentGame);
+        startHostPeer(code);
         closeModals();
         showView('lobby');
-        toast(`Lobby ${code} created!`);
+        toast(`Lobby ${code} created & live!`);
       });
 
-      // Join Game submit
+      // Join Game submit (PeerJS live cross-device with local same-device fallback)
       document.getElementById('formJoinGame').addEventListener('submit', e => {
         e.preventDefault();
         const code = document.getElementById('jgCode').value.trim();
         const name = document.getElementById('jgName').value.trim() || 'Player';
-        const game = loadGame(code);
-        if (!game) {
-          toast(`No local lobby found with code ${code}.`, 'error');
-          return;
-        }
-        if (game.players.length >= 8) {
-          toast('Lobby is full (8/8 players).', 'error');
-          return;
-        }
-        const pid = genId('p');
-        game.players.push({
-          id: pid,
+        const draft = {
           name,
           token: document.getElementById('jgToken').value,
-          color: document.getElementById('jgColor').value,
-          balance: game.settings.startCash,
-          ready: false,
-          isHost: false,
-          surrendered: false
-        });
-        currentGame = game;
-        myPlayerId = pid;
-        saveGame(currentGame);
-        closeModals();
-        showView(currentGame.status === 'lobby' ? 'lobby' : 'game');
-        toast(`Joined lobby ${code}!`);
+          color: document.getElementById('jgColor').value
+        };
+        const btn = document.getElementById('btnJoinSubmit');
+        const localGame = loadGame(code);
+        if (localGame) {
+          if (localGame.players.length >= 8) {
+            toast('Lobby is full (8/8 players).', 'error');
+            return;
+          }
+          const pid = genId('p');
+          localGame.players.push({
+            id: pid,
+            name: draft.name,
+            token: draft.token,
+            color: draft.color,
+            balance: localGame.settings.startCash,
+            ready: false,
+            isHost: false,
+            surrendered: false
+          });
+          currentGame = localGame;
+          myPlayerId = pid;
+          saveGame(currentGame);
+          closeModals();
+          showView(currentGame.status === 'lobby' ? 'lobby' : 'game');
+          toast(`Joined lobby ${code}!`);
+          return;
+        }
+
+        // Cross-device join via PeerJS WebRTC
+        btn.disabled = true;
+        btn.textContent = 'Connecting...';
+        connectGuestToHost(
+          code,
+          draft,
+          () => {
+            btn.disabled = false;
+            btn.textContent = 'Join Lobby';
+            closeModals();
+            showView(currentGame.status === 'lobby' ? 'lobby' : 'game');
+            toast(`Connected to lobby ${code}!`);
+          },
+          errMsg => {
+            btn.disabled = false;
+            btn.textContent = 'Join Lobby';
+            toast(errMsg, 'error');
+          }
+        );
       });
 
       // Lobby controls
@@ -1638,6 +1943,7 @@
       document.getElementById('btnToggleReady').addEventListener('click', () => {
         const me = getMe();
         if (!me) return;
+        if (!isHostPeer && sendActionToHost('toggle_ready', { playerId: me.id })) return;
         me.ready = !me.ready;
         saveGame(currentGame);
         renderLobby();
@@ -1807,6 +2113,10 @@
         if (buy) {
           const prop = PROPERTIES.find(x => x.id === buy.dataset.buyProp);
           if (prop && me) {
+            if (!isHostPeer && sendActionToHost('buy_prop', { playerId: me.id, propId: prop.id })) {
+              toast(`Buying ${prop.name}...`, 'info');
+              return;
+            }
             currentGame.properties[prop.id] = { ownerId: me.id, houses: 0, mortgaged: false };
             recordTx(me.id, 'BANK', prop.price, `Bought ${prop.name}`, 'transfer');
             toast(`Bought ${prop.name} for $${prop.price}`);
@@ -1814,6 +2124,10 @@
         } else if (sell) {
           const prop = PROPERTIES.find(x => x.id === sell.dataset.sellProp);
           if (prop) {
+            if (!isHostPeer && sendActionToHost('sell_prop', { playerId: me.id, propId: prop.id })) {
+              toast(`Releasing ${prop.name}...`, 'info');
+              return;
+            }
             delete currentGame.properties[prop.id];
             saveGame(currentGame);
             renderGame();
