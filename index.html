@@ -251,8 +251,8 @@
         </div>
 
         <div class="flex items-center gap-2 shrink-0">
-          <!-- Switch Active Player (useful on pass-and-play or testing) -->
-          <select id="switchPlayerSelect" title="Switch Player Perspective" class="hidden sm:block rounded-lg bg-white/15 border border-white/25 text-white text-xs font-semibold px-2.5 py-1.5 focus:outline-none">
+          <!-- Player Tag Locked Per Browser -->
+          <select id="switchPlayerSelect" title="Switch Player Perspective" class="hidden rounded-lg bg-white/15 border border-white/25 text-white text-xs font-semibold px-2.5 py-1.5 focus:outline-none">
           </select>
           <button id="btnGameMute" class="p-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 transition" aria-label="Toggle Sound">
             <i data-lucide="volume-2" class="w-4 h-4"></i>
@@ -299,8 +299,8 @@
     </div>
 
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 space-y-5">
-      <!-- Mobile Perspective Switcher -->
-      <div class="sm:hidden">
+      <!-- Mobile Perspective Switcher (hidden so each browser stays bound to its own player tag) -->
+      <div class="hidden">
         <label class="block text-[10px] font-bold uppercase text-slate-500 mb-1">Viewing As Player</label>
         <select id="switchPlayerSelectMobile" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold"></select>
       </div>
@@ -774,6 +774,34 @@
     // =========================================================================
     const INDEX_KEY = 'monopoly_bank_v2_index';
     const GAME_PREFIX = 'monopoly_bank_v2_game::';
+    const SESSION_PREFIX = 'monopoly_bank_v2_me::';
+    const DISBANDED_KEY = 'monopoly_bank_v2_disbanded';
+
+    function saveMySession(gameCode, playerId, name) {
+      storeSet(SESSION_PREFIX + gameCode, { playerId, name });
+    }
+    function getMySession(gameCode) {
+      return storeGet(SESSION_PREFIX + gameCode);
+    }
+    function clearMySession(gameCode) {
+      storeDel(SESSION_PREFIX + gameCode);
+    }
+    function markDisbanded(gameCode) {
+      const list = storeGet(DISBANDED_KEY) || [];
+      if (!list.includes(gameCode)) {
+        list.unshift(gameCode);
+        storeSet(DISBANDED_KEY, list.slice(0, 50));
+      }
+    }
+    function isDisbanded(gameCode) {
+      return (storeGet(DISBANDED_KEY) || []).includes(gameCode);
+    }
+    function deleteGameLocalOnly(code) {
+      storeDel(GAME_PREFIX + code);
+      clearMySession(code);
+      storeSet(INDEX_KEY, getIndex().filter(x => x.gameCode !== code));
+      markDisbanded(code);
+    }
     const memStore = new Map();
     const syncChannel = (typeof BroadcastChannel !== 'undefined') ? new BroadcastChannel('monopoly_bank_sync') : null;
 
@@ -809,7 +837,7 @@
     function saveGame(game, broadcast = true) {
       game.updatedAt = new Date().toISOString();
       storeSet(GAME_PREFIX + game.gameCode, game);
-      const idx = getIndex();
+      const idx = getIndex().filter(item => !isDisbanded(item.gameCode));
       const meta = {
         gameCode: game.gameCode,
         name: game.name,
@@ -829,11 +857,10 @@
     function loadGame(code) { return storeGet(GAME_PREFIX + code); }
     function deleteGame(code) {
       if (isHostPeer && currentGame?.gameCode === code) {
-        hostConnections.forEach(c => { try { c.send({ type: 'game_deleted' }); } catch (e) {} });
+        hostConnections.forEach(c => { try { c.send({ type: 'game_deleted', gameCode: code }); } catch (e) {} });
         teardownPeer();
       }
-      storeDel(GAME_PREFIX + code);
-      storeSet(INDEX_KEY, getIndex().filter(x => x.gameCode !== code));
+      deleteGameLocalOnly(code);
       if (syncChannel) {
         try { syncChannel.postMessage({ type: 'game_deleted', gameCode: code }); } catch (e) {}
       }
@@ -909,15 +936,35 @@
 
     function handleGuestMessageOnHost(conn, msg) {
       if (!msg || !currentGame) return;
+      if (msg.type === 'reconnect') {
+        const existing = getPlayer(msg.playerId);
+        if (existing) {
+          try { conn.send({ type: 'join_ack', playerId: existing.id, game: currentGame }); } catch (e) {}
+        } else {
+          try { conn.send({ type: 'game_deleted', gameCode: currentGame.gameCode }); } catch (e) {}
+        }
+        return;
+      }
+
       if (msg.type === 'join_request') {
         if (currentGame.players.length >= 8) {
           try { conn.send({ type: 'join_error', message: 'Lobby is full (8/8 players).' }); } catch (e) {}
           return;
         }
+        const rawName = String(msg.player?.name || '').trim().slice(0, 24);
+        if (!rawName) {
+          try { conn.send({ type: 'join_error', message: 'Please enter a valid player name.' }); } catch (e) {}
+          return;
+        }
+        const nameTaken = currentGame.players.some(p => p.name.trim().toLowerCase() === rawName.toLowerCase());
+        if (nameTaken) {
+          try { conn.send({ type: 'join_error', message: `The name "${rawName}" is already taken in this game. Choose a different name.` }); } catch (e) {}
+          return;
+        }
         const pid = genId('p');
         const np = {
           id: pid,
-          name: String(msg.player?.name || 'Player').slice(0, 24),
+          name: rawName,
           token: msg.player?.token || TOKENS[currentGame.players.length % TOKENS.length],
           color: msg.player?.color || COLORS[currentGame.players.length % COLORS.length].value,
           balance: currentGame.settings.startCash,
@@ -1057,6 +1104,8 @@
               netStatus = 'live';
               currentGame = data.game;
               myPlayerId = data.playerId;
+              const meObj = getPlayer(myPlayerId);
+              if (meObj) saveMySession(currentGame.gameCode, meObj.id, meObj.name);
               saveGame(currentGame, false);
               updateNetBadges();
               onSuccess();
@@ -1084,7 +1133,9 @@
                 renderGame();
               }
             } else if (data.type === 'game_deleted') {
-              toast('The Gamemaster deleted this game.', 'info');
+              const deadCode = data.gameCode || currentGame?.gameCode || code;
+              if (deadCode) deleteGameLocalOnly(deadCode);
+              toast(`Lobby ${deadCode} was disbanded by the Gamemaster and removed.`, 'info');
               teardownPeer();
               currentGame = null;
               myPlayerId = null;
@@ -1779,6 +1830,19 @@
       // Cross-tab sync
       if (syncChannel) {
         syncChannel.onmessage = ev => {
+          if (ev.data?.type === 'game_deleted' && ev.data.gameCode) {
+            deleteGameLocalOnly(ev.data.gameCode);
+            if (currentGame && currentGame.gameCode === ev.data.gameCode) {
+              toast(`Lobby ${ev.data.gameCode} was disbanded by the Gamemaster.`, 'info');
+              teardownPeer();
+              currentGame = null;
+              myPlayerId = null;
+              showView('home');
+            } else {
+              renderHomeSavedGames();
+            }
+            return;
+          }
           if (ev.data?.type === 'game_updated' && currentGame && ev.data.gameCode === currentGame.gameCode) {
             const fresh = loadGame(currentGame.gameCode);
             if (fresh) {
@@ -1832,13 +1896,53 @@
         const openBtn = e.target.closest('[data-resume-code]');
         const delBtn = e.target.closest('[data-del-home-code]');
         if (openBtn) {
-          const g = loadGame(openBtn.dataset.resumeCode);
-          if (g) {
+          const code = openBtn.dataset.resumeCode;
+          if (isDisbanded(code)) {
+            deleteGameLocalOnly(code);
+            renderHomeSavedGames();
+            toast(`Game ${code} was disbanded and cannot be rejoined.`, 'error');
+            return;
+          }
+          const g = loadGame(code);
+          if (!g) {
+            renderHomeSavedGames();
+            toast(`Game ${code} is no longer available.`, 'error');
+            return;
+          }
+          const sess = getMySession(code);
+          const myMatch = sess ? g.players.find(p => p.id === sess.playerId) : null;
+          if (myMatch?.isHost) {
             currentGame = g;
-            myPlayerId = g.players[0]?.id || null;
+            myPlayerId = myMatch.id;
             winnerShownForCode = g.status === 'ended' ? g.gameCode : null;
             startHostPeer(g.gameCode);
             showView(g.status === 'lobby' ? 'lobby' : 'game');
+          } else if (myMatch) {
+            // Guest browser: verify host is still live instead of opening stale local copy
+            toast(`Reconnecting to ${code}...`, 'info');
+            connectGuestToHost(
+              code,
+              { name: myMatch.name, token: myMatch.token, color: myMatch.color },
+              () => {
+                winnerShownForCode = currentGame.status === 'ended' ? currentGame.gameCode : null;
+                showView(currentGame.status === 'lobby' ? 'lobby' : 'game');
+              },
+              errMsg => {
+                deleteGameLocalOnly(code);
+                renderHomeSavedGames();
+                toast(`Game ${code} is closed or disbanded.`, 'error');
+              }
+            );
+            // Send reconnect instead of creating duplicate player
+            setTimeout(() => {
+              if (clientConn && clientConn.open) {
+                try { clientConn.send({ type: 'reconnect', playerId: myMatch.id }); } catch (e) {}
+              }
+            }, 600);
+          } else {
+            deleteGameLocalOnly(code);
+            renderHomeSavedGames();
+            toast(`No active player session found for ${code}.`, 'error');
           }
         } else if (delBtn) {
           const code = delBtn.dataset.delHomeCode;
@@ -1879,6 +1983,7 @@
         };
         myPlayerId = hostId;
         winnerShownForCode = null;
+        saveMySession(code, hostId, hostPlayer.name);
         saveGame(currentGame);
         startHostPeer(code);
         closeModals();
@@ -1886,44 +1991,41 @@
         toast(`Lobby ${code} created & live!`);
       });
 
-      // Join Game submit (PeerJS live cross-device with local same-device fallback)
+      // Join Game submit (strict disbanded check, no duplicate names, browser-locked player tag)
       document.getElementById('formJoinGame').addEventListener('submit', e => {
         e.preventDefault();
         const code = document.getElementById('jgCode').value.trim();
-        const name = document.getElementById('jgName').value.trim() || 'Player';
+        const name = document.getElementById('jgName').value.trim();
+        if (!name) {
+          toast('Please enter your player name.', 'error');
+          return;
+        }
+        if (isDisbanded(code)) {
+          toast(`Game ${code} was disbanded by the Gamemaster and can no longer be joined.`, 'error');
+          return;
+        }
+        const existingSess = getMySession(code);
         const draft = {
           name,
           token: document.getElementById('jgToken').value,
           color: document.getElementById('jgColor').value
         };
         const btn = document.getElementById('btnJoinSubmit');
+
+        // Only allow direct local join if this SAME browser is NOT already a player in the game AND the host is local
         const localGame = loadGame(code);
-        if (localGame) {
-          if (localGame.players.length >= 8) {
-            toast('Lobby is full (8/8 players).', 'error');
-            return;
-          }
-          const pid = genId('p');
-          localGame.players.push({
-            id: pid,
-            name: draft.name,
-            token: draft.token,
-            color: draft.color,
-            balance: localGame.settings.startCash,
-            ready: false,
-            isHost: false,
-            surrendered: false
-          });
-          currentGame = localGame;
-          myPlayerId = pid;
-          saveGame(currentGame);
-          closeModals();
-          showView(currentGame.status === 'lobby' ? 'lobby' : 'game');
-          toast(`Joined lobby ${code}!`);
+        if (localGame && existingSess && localGame.players.some(p => p.id === existingSess.playerId)) {
+          toast(`This browser is already joined as "${existingSess.name}" in ${code}. Use Resume on the Home screen.`, 'info');
           return;
         }
+        if (localGame) {
+          if (localGame.players.some(p => p.name.trim().toLowerCase() === name.toLowerCase())) {
+            toast(`The name "${name}" is already taken in this game. Choose a different name.`, 'error');
+            return;
+          }
+        }
 
-        // Cross-device join via PeerJS WebRTC
+        // Always connect through live PeerJS host so disbanded or missing games cannot be resurrected
         btn.disabled = true;
         btn.textContent = 'Connecting...';
         connectGuestToHost(
@@ -1974,8 +2076,17 @@
       document.getElementById('lobbyPlayersList').addEventListener('click', e => {
         const btn = e.target.closest('[data-lobby-ready-toggle]');
         if (!btn) return;
-        const p = getPlayer(btn.dataset.lobbyReadyToggle);
-        if (p) { p.ready = !p.ready; saveGame(currentGame); renderLobby(); }
+        const targetId = btn.dataset.lobbyReadyToggle;
+        if (targetId !== myPlayerId) {
+          toast('You can only toggle Ready for your own player tag.', 'info');
+          return;
+        }
+        const p = getPlayer(targetId);
+        if (!p) return;
+        if (!isHostPeer && sendActionToHost('toggle_ready', { playerId: p.id })) return;
+        p.ready = !p.ready;
+        saveGame(currentGame);
+        renderLobby();
       });
       document.getElementById('btnAddBotPlayer').addEventListener('click', () => {
         if (currentGame.players.length >= 8) { toast('Max 8 players.', 'info'); return; }
